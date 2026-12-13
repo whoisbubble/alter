@@ -198,3 +198,103 @@ func TestSMTPFromEnv(t *testing.T) {
 		})
 	}
 }
+
+func TestEmailProductionSession(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("requires isolated test database")
+	}
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil || !strings.HasSuffix(cfg.ConnConfig.Database, "_test") {
+		t.Fatal("requires isolated *_test database")
+	}
+	ctx := t.Context()
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	inbox := &testMailbox{}
+	h := New(config.Config{Production: true, Email: true, TTL: time.Hour, Origin: config.SiteOrigin}, pool, EmailDelivery{Sender: inbox, Key: []byte(auth.Token())})
+	recipient := uuid.NewString() + "@example.invalid"
+	defer func() {
+		if _, err := pool.Exec(ctx, "DELETE FROM auth_challenges WHERE destination=$1", recipient); err != nil {
+			t.Error(err)
+		}
+		if _, err := pool.Exec(ctx, "DELETE FROM users WHERE id IN (SELECT user_id FROM identities WHERE provider='email' AND provider_user_id=$1)", recipient); err != nil {
+			t.Error(err)
+		}
+	}()
+	call := func(want int, method, path, from string, body obj, cookie *http.Cookie) *httptest.ResponseRecorder {
+		t.Helper()
+		payload, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request := httptest.NewRequest(method, "/api/v1"+path, strings.NewReader(string(payload)))
+		request.Header.Set("X-Alter", "1")
+		request.Header.Set("Origin", from)
+		request.Header.Set("X-Alter-Client-IP", "192.0.2.2")
+		if cookie != nil {
+			request.AddCookie(cookie)
+		}
+		response := httptest.NewRecorder()
+		h.ServeHTTP(response, request)
+		if response.Code != want {
+			t.Fatalf("%s returned %d (want %d)", path, response.Code, want)
+		}
+		return response
+	}
+	const start = "/auth/email/start"
+	const verify = "/auth/email/verify"
+	from := config.SiteOrigin
+	form := obj{"email": recipient}
+	call(403, "POST", start, "https://other.invalid", form, nil)
+	if inbox.recipient != "" {
+		t.Fatal("email dispatched cross-origin")
+	}
+	call(404, "POST", "/auth/dev", from, obj{}, nil)
+	var current *http.Cookie
+	for i := range 2 {
+		first := call(202, "POST", start, from, form, current)
+		var ch struct {
+			ID uuid.UUID `json:"challengeId"`
+		}
+		if err := json.Unmarshal(first.Body.Bytes(), &ch); err != nil || ch.ID == uuid.Nil {
+			t.Fatal("missing challenge")
+		}
+		verified := obj{"challengeId": ch.ID, "code": inbox.code}
+		signed := call(200, "POST", verify, from, verified, current)
+		cookies := signed.Result().Cookies()
+		if len(cookies) != 1 || cookies[0].Name != "__Host-alter_session" || cookies[0].Domain != "" || cookies[0].Path != "/" || cookies[0].SameSite != http.SameSiteLaxMode || !cookies[0].HttpOnly || !cookies[0].Secure || cookies[0].MaxAge != 3600 {
+			t.Fatal("unsafe session cookie")
+		}
+		next := cookies[0]
+		if current != nil {
+			if next.Value == current.Value {
+				t.Fatal("session not rotated")
+			}
+			call(401, "GET", "/me", from, nil, current)
+		}
+		current = next
+		call(401, "POST", verify, from, verified, current)
+		me := call(200, "GET", "/me", from, nil, current)
+		var profile struct {
+			Consent bool
+			Channel string
+		}
+		if err := json.Unmarshal(me.Body.Bytes(), &profile); err != nil || profile.Channel != "email" || profile.Consent != (i == 1) {
+			t.Fatal("incorrect account or consent")
+		}
+		if i == 0 {
+			call(400, "POST", "/me/consents", from, obj{"accepted": true, "adult": true, "version": "local-1"}, current)
+			call(200, "POST", "/me/consents", from, obj{"accepted": true, "adult": true, "version": config.PublicConsent}, current)
+		}
+	}
+	logout := call(200, "POST", "/auth/logout", from, obj{}, current)
+	cleared := logout.Result().Cookies()
+	if len(cleared) != 1 || cleared[0].MaxAge != -1 || cleared[0].Name != current.Name || !cleared[0].Secure {
+		t.Fatal("cookie not cleared")
+	}
+	call(401, "GET", "/me", from, nil, current)
+}

@@ -1,0 +1,40 @@
+.checkout,
+.checkout form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  width: min(100%, 480px);
+}
+.checkout label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  line-height: 1.42;
+  font-size: 0.94rem;
+  min-height: 48px;
+}
+.checkout input {
+  accent-color: #5342d7;
+  width: 21px;
+  height: 21px;
+  flex: none;
+}
+.checkout label a,
+.checkout p a {
+  color: #4630ae;
+  text-underline-offset: 3px;
+  text-decoration: underline;
+}
+.checkout p,
+.checkout small {
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.checkout small {
+  color: #50506a;
+  font-size: 0.86rem;
+}
+.checkout :global(.primary),
+.checkout :global(.secondary) {
+  white-space: normal;
+}

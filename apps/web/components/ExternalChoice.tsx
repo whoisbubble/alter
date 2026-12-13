@@ -17,7 +17,7 @@ export function ExternalChoice({
         onChange={(e) => change(e.target.checked)}
       />
       <span>
-        Разрешаю передать вымышленные ответы в{" "}
+        Разрешаю передать ответы в{" "}
         <a href="/legal/transfer" target="_blank" rel="noreferrer">
           DeepSeek
         </a>{" "}

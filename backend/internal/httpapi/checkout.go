@@ -14,7 +14,7 @@ import (
 // payment state from the request and is unavailable for messenger identities.
 func (s *server) checkout(w http.ResponseWriter, r *http.Request) bool {
 	u := me(r)
-	if u.Channel != "dev" {
+	if s.cfg.Production || u.Channel != "dev" {
 		fail(w, 403)
 		return false
 	}
@@ -25,6 +25,10 @@ func (s *server) checkout(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 func (s *server) order(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Production {
+		s.startPlatega(w, r)
+		return
+	}
 	if !s.checkout(w, r) {
 		return
 	}
@@ -43,7 +47,7 @@ func (s *server) order(w http.ResponseWriter, r *http.Request) {
 	err = s.pool.QueryRow(r.Context(), `INSERT INTO orders(user_id,analysis_id,sku,provider,currency,amount_minor,idempotency_key)
  SELECT a.user_id,a.id,'LIFE_REPORT','fixture','RUB',$3,$4 FROM analyses a
  WHERE a.user_id=$1 AND a.is_current AND a.id=$2 AND a.result->>'safety'='false' AND a.result->>'headline'<>'Уточните цель'
- ON CONFLICT(analysis_id,sku) DO UPDATE SET sku=excluded.sku RETURNING id,amount_minor,status`, me(r).UserID, in.AnalysisID, s.cfg.ReportOffer(time.Now()).Amount, key).Scan(&id, &amount, &status)
+ ON CONFLICT(analysis_id,sku) WHERE provider='fixture' DO UPDATE SET sku=excluded.sku WHERE orders.provider='fixture' RETURNING id,amount_minor,status`, me(r).UserID, in.AnalysisID, s.cfg.ReportOffer(time.Now()).Amount, key).Scan(&id, &amount, &status)
 	if err != nil {
 		problem(w, err)
 		return

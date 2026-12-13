@@ -46,6 +46,7 @@ type Checkout struct {
 	URL string
 	// Telegram assigns its charge ID only after successful payment.
 	TransactionID string
+	MethodName    string
 }
 type Provider interface {
 	Create(context.Context, Order) (Checkout, error)
@@ -59,8 +60,8 @@ func secureURL(raw string) bool {
 	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && !strings.ContainsAny(raw, "\\\r\n\t ")
 }
 
-// Never fall back to the default transport. The local application wires no
-// payment transports. Tests inject in-process responses without opening sockets.
+// A caller must explicitly supply the transport. Never follow a redirect with
+// merchant credentials. Tests use an in-process RoundTripper.
 func call(ctx context.Context, tr http.RoundTripper, endpoint string, headers http.Header, input, output any) error {
 	if tr == nil {
 		return ErrConfig

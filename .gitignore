@@ -1,6 +1,7 @@
 .local/
 .env*
 !.env.example
+!.env.production.example
 .next/
 node_modules/
 *.tsbuildinfo

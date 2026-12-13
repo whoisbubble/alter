@@ -38,6 +38,9 @@ test("Публичная страница считает время и сохр�
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(root);
   await expect(page.locator("#download")).toBeEnabled();
+  await expect(
+    page.getByRole("link", { name: /Получить свой разбор/ }),
+  ).toHaveAttribute("href", "/app?start=1");
   await expect(page.locator("#hours")).toHaveText("104 ч");
   await page.screenshot({
     path: info.outputPath("campaign.png"),

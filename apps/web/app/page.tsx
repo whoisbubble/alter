@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { siteDomain } from "@/lib/site";
 import {
-  CircleUserRound,
   BookOpenText,
   Fingerprint,
   Orbit,
@@ -15,7 +14,7 @@ import {
 } from "lucide-react";
 import { Brand } from "@/components/Brand";
 import { Study } from "@/components/Study";
-import { Intro } from "@/components/Intro";
+import { Intro, SavedPath } from "@/components/Intro";
 import { Price, holiday, rub } from "@/components/Price";
 import type { Offer } from "@/lib/api";
 import { published, topics } from "@/lib/research";
@@ -44,6 +43,7 @@ async function catalog(): Promise<Offer | undefined> {
 }
 export default async function Home() {
   const [items, offer] = await Promise.all([published(), catalog()]);
+  const commercial = process.env.APP_ENV === "production";
   const promo = holiday(offer);
   const showCourse = items?.some((i) => i.id === "course");
   return (
@@ -65,10 +65,7 @@ export default async function Home() {
           <a href="#prices">Стоимость</a>
           <a href="#faq">Вопросы</a>
         </nav>
-        <Link className="login" href="/app">
-          <CircleUserRound size={19} aria-hidden />
-          Мой путь
-        </Link>
+        <SavedPath />
       </header>
       <Intro />
       <section className={s.method} id="method">
@@ -199,8 +196,17 @@ export default async function Home() {
             <dd>339 ₽ за 30 дней</dd>
           </div>
         </dl>
-        <p>Сейчас полный разбор можно открыть без оплаты.</p>
-        <Link href="/app" className="primary">
+        {commercial ? (
+          <p>
+            Разовая оплата через Platega. Без подписки.{" "}
+            <Link className="link" href="/legal/offer">
+              Условия покупки
+            </Link>
+          </p>
+        ) : (
+          <p>Сейчас полный разбор можно открыть без оплаты.</p>
+        )}
+        <Link href="/app?start=1" className="primary">
           Начать бесплатно
         </Link>
       </section>
@@ -213,7 +219,7 @@ export default async function Home() {
           ],
           [
             "Какие данные нужны?",
-            "Достаточно одной фразы о цели. Например, «Хочу сменить работу, на учёбу есть два часа в неделю». Используйте вымышленные данные. Фото пригодится, только если захотите добавить портрет на карточку.",
+            "Достаточно одной фразы о цели. Например, «Хочу сменить работу, на учёбу есть два часа в неделю». В профиле можно отдельно разобрать фото и подобрать оформление карточки.",
           ],
           [
             "Кто увидит мои ответы?",
@@ -239,6 +245,16 @@ export default async function Home() {
           <ShieldCheck size={18} aria-hidden />
           Приватность и условия
         </Link>
+        {commercial && (
+          <>
+            <Link className="link" href="/legal/contacts">
+              Поддержка
+            </Link>
+            <Link className="link" href="/legal/offer">
+              Оферта
+            </Link>
+          </>
+        )}
       </footer>
     </main>
   );

@@ -75,6 +75,7 @@ function validField(text = "") {
 }
 
 export default function Onboarding({
+  commercial = false,
   canSend = false,
   draft,
   previousId,
@@ -83,6 +84,7 @@ export default function Onboarding({
 }: {
   draft: Draft | null;
   canSend?: boolean;
+  commercial?: boolean;
   previousId?: string;
   onDone: (id: string) => void;
   exit: () => void;
@@ -344,8 +346,10 @@ export default function Onboarding({
         {step === 0 && (
           <>
             <p>
-              Этот шаг можно пропустить. Если решите ответить, используйте
-              вымышленные данные.
+              Этот шаг можно пропустить.{" "}
+              {commercial
+                ? "Псевдонима достаточно."
+                : "Используйте вымышленные данные."}
             </p>
             <div className={styles.pair}>
               {input("name", "Как к вам обращаться?", "Псевдоним…", 32)}

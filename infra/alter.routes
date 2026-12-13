@@ -1,0 +1,55 @@
+# This listener is only accessible from the Caddy container.
+http://127.0.0.1:8081 {
+	bind 127.0.0.1
+	handle /readyz {
+		rewrite * /api/v1/readyz
+		reverse_proxy api:8080
+	}
+	respond 404
+}
+
+(alter) {
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+	}
+	encode zstd gzip
+	route {
+		@foreign not host bostoncrew.ru
+		respond @foreign 403
+		@local path /api/v1/auth/dev /api/v1/orders/*/demo-confirm
+		respond @local 404
+
+		# Only Platega has a receiver here. Keep the original callback path.
+		@backend path /api/v1/* /webhooks/platega
+		handle @backend {
+			request_body {
+				max_size 64KB
+			}
+			reverse_proxy api:8080 {
+				header_up X-Alter-Client-IP {client_ip}
+				header_up X-Forwarded-Proto https
+				header_up -Forwarded
+				header_up -X-Real-IP
+			}
+		}
+
+		@other path /webhooks /webhooks/* /api /api/*
+		respond @other 404
+		redir /2027 /2027/ 308
+		handle_path /2027/* {
+			root * /srv/campaign
+			header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+			file_server
+		}
+		handle {
+			reverse_proxy web:3000 {
+				header_up -X-Alter-Client-IP
+				header_up -Forwarded
+				header_up -X-Real-IP
+				header_up X-Forwarded-Proto https
+			}
+		}
+	}
+}

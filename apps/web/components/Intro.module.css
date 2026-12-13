@@ -3,6 +3,9 @@
   text-align: center;
   padding: clamp(34px, 3vw, 60px) 0 34px;
   isolation: isolate;
+  background:
+    radial-gradient(ellipse at 9% 51%, #c1eaff7d, transparent 41%),
+    radial-gradient(ellipse at 95% 47%, #d1c5ff92, transparent 44%);
 }
 .lead {
   padding: 0 20px;
@@ -41,12 +44,17 @@
   letter-spacing: -0.02em;
 }
 .lead a {
+  display: flex;
   pointer-events: auto;
+  box-shadow:
+    0 12px 30px #4e38ce35,
+    0 1px 5px #3420a218;
+  max-width: 100%;
   width: fit-content;
   margin: 27px auto 10px;
   font-size: 1.06rem;
-  min-height: 58px;
-  padding: 12px 25px 12px 29px;
+  font-weight: 740;
+  padding-inline: 25px;
 }
 .lead small {
   display: block;
@@ -71,11 +79,11 @@
     text-wrap: balance;
   }
   .lead a {
-    font-size: 1rem;
     margin-top: 22px;
     gap: 10px;
-    padding: 12px 20px;
-    min-height: 54px;
+
+    font-size: clamp(0.86rem, 4vw, 1rem);
+    padding: 0 16px;
   }
   .lead small {
     font-size: 0.82rem;

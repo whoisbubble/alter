@@ -31,7 +31,7 @@ func gateway(tr transport) Platega {
 func TestCreatePlatega(t *testing.T) {
 	t.Parallel()
 	o := sample()
-	result := `{"transactionId":"` + txID + `","merchantId":"fixture","status":"PENDING","redirect":"https://checkout.example.invalid/start","paymentDetails":"150.25 RUB"}`
+	result := `{"transactionId":"` + txID + `","merchantId":"fixture","status":"PENDING","paymentMethod":"SBPQR","redirect":"https://checkout.example.invalid/start","paymentDetails":"150.25 RUB"}`
 	p := gateway(func(r *http.Request) string {
 		if r.Method != "POST" || r.URL.Path != "/transaction/process" || r.Header.Get("X-MerchantId") != "fixture" || r.Header.Get("X-Secret") != "local-only" {
 			t.Fatal("invalid request")
@@ -81,6 +81,12 @@ func TestCallback(t *testing.T) {
 		{"forged currency", "RUB", "USD", false}, {"wrong amount", "150.25", "150.24", false}, {"sub kopeck", "150.25", "150.251", false},
 		{"string amount", "150.25", `"150.25"`, false}, {"order", orderID, txID, false}, {"transaction", txID, orderID, false},
 		{"status", "CONFIRMED", "PENDING", false}, {"method", "Method\":2", "Method\":11", false}, {"unsigned", "", "", false}, {"duplicate header", "", "", false},
+		{"duplicate amount", "}", `,"Amount":150.25}`, false},
+		{"subscription", "}", `,"subscriptionId":"` + txID + `"}`, false},
+		{"unidentified partial", "CONFIRMED", "PARTIALLY_REFUNDED", false},
+		{"valid refund", "}", `,"refundId":"` + txID + `","refundStatus":"Succeeded","refundAmount":15.25}`, true},
+		{"over refund", "}", `,"refundId":"` + txID + `","refundStatus":"Succeeded","refundAmount":150.26}`, false},
+		{"sub kopeck refund", "}", `,"refundId":"` + txID + `","refundStatus":"Succeeded","refundAmount":1.003}`, false},
 		{"size", "}", strings.Repeat(" ", 16385) + "}", false}, {"trailing json", "}", "}{}", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -103,12 +109,13 @@ func TestCallback(t *testing.T) {
 func TestReconcile(t *testing.T) {
 	t.Parallel()
 	tx := uuid.MustParse(txID)
-	data := `{"id":"` + txID + `","mechantId":"fixture","status":"DISPUTED","paymentDetails":{"amount":150.25,"currency":"RUB"},"payload":"` + orderID + `"}`
+	data := `{"id":"` + txID + `","mechantId":"fixture","status":"DISPUTED","paymentMethod":"SBPQR","paymentDetails":{"amount":150.25,"currency":"RUB"},"payload":"` + orderID + `"}`
 	for _, tc := range []struct {
 		name, from, to string
 		valid          bool
 	}{
 		{"updated status", "", "", true}, {"corrected field", "mechantId", "merchantId", true}, {"unknown status", "DISPUTED", "XXX", false},
+		{"wrong method", "SBPQR", "CARD", false}, {"missing method", "SBPQR", "", false},
 		{"wrong transaction", txID, orderID, false}, {"wrong order", orderID, txID, false}, {"wrong amount", "150.25", "150", false}, {"wrong currency", "RUB", "XTR", false}, {"wrong merchant", "fixture", "other", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -123,5 +130,16 @@ func TestReconcile(t *testing.T) {
 				t.Fatal(status, err)
 			}
 		})
+	}
+}
+func TestPaymentHost(t *testing.T) {
+	t.Parallel()
+	for _, s := range []string{"http://pay.example.invalid/", "https://127.0.0.1/", "https://user@pay.invalid/", "https://pay.invalid:8000", "https://localhost", "https://pay.invalid\\user", "https://bad..invalid", "data:text/html,test"} {
+		if ValidPayURL(s) {
+			t.Errorf("accepted %q", s)
+		}
+	}
+	if !ValidPayURL("https://new.shop.example.invalid:443/pay?q=42") {
+		t.Fatal("valid dynamic form refused")
 	}
 }

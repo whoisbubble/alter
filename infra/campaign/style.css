@@ -280,3 +280,12 @@ footer {
     font-size: 0.8rem;
   }
 }
+.actions .explore {
+  min-height: 48px;
+  padding: 10px 6px;
+  text-align: center;
+  font-weight: 720;
+  color: #4736ac;
+  text-underline-offset: 4px;
+  grid-column: 1/-1;
+}

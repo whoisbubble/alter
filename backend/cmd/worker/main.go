@@ -19,13 +19,17 @@ func main() {
 		slog.Error(err.Error())
 		os.Exit(1)
 	}
+	if c.Production && c.Role != "worker" {
+		slog.Error("wrong role for worker")
+		os.Exit(1)
+	}
 	pool, err := c.Pool(ctx)
 	if err != nil {
 		slog.Error("database unavailable")
 		os.Exit(1)
 	}
 	defer pool.Close()
-	worker := jobs.Worker{Pool: pool, AI: analysis.Fixture{}}
+	worker := jobs.Worker{Pool: pool, AI: analysis.Fixture{}, Production: c.Production}
 	if c.External {
 		worker.External, err = analysis.NewDeepSeek(os.Getenv("DEEPSEEK_API_KEY"), config.Env("DEEPSEEK_MODEL", "deepseek-flash"))
 		if err != nil {

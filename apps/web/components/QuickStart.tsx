@@ -12,6 +12,8 @@ import {
   type Draft,
 } from "@/lib/api";
 import { platform } from "@/lib/platform";
+import { GlassButton } from "@/components/liquid-glass";
+import s from "./Start.module.css";
 import { ExternalChoice } from "./ExternalChoice";
 import { blankProfile } from "./Onboarding";
 import styles from "./Onboarding.module.css";
@@ -23,13 +25,27 @@ const structure = (text: string) =>
 
 export default function QuickStart({
   resume,
+  authenticate,
+  signedIn,
+  commercial,
+  previous,
+  existingDraft,
+  review,
   consent = false,
   canSend = false,
 }: {
   resume: () => Promise<void>;
+  signedIn: (user: Account) => void;
+  authenticate: () => Promise<boolean>;
+  commercial: boolean;
+  previous?: string;
+  existingDraft: boolean;
+  review: (account: Account, d: Draft) => void;
   consent?: boolean;
   canSend?: boolean;
 }) {
+  const [minutes, setMinutes] = useState(0);
+  const [custom, setCustom] = useState(false);
   const [external, choose] = useState(false);
   const [text, write] = useState("");
   const [model, setModel] = useState<Model>();
@@ -65,8 +81,11 @@ export default function QuickStart({
         account = await api<Account>("/me");
       } catch (error) {
         if (!(error instanceof ApiError) || error.status !== 401) throw error;
-        await (await platform(cfg)).login();
+        if (cfg.email) {
+          if (!(await authenticate())) return;
+        } else await (await platform(cfg)).login();
         account = await api<Account>("/me");
+        if (cfg.email) signedIn(account);
       }
       if (!account.consent) {
         // Expiry must not turn a previous session's consent into a new one.
@@ -84,8 +103,10 @@ export default function QuickStart({
       markApproved(true);
       const hasDraft = async () =>
         !!(await api<Draft | null>("/onboarding/draft"));
-      if (account.analysis || (await hasDraft())) {
-        await resume();
+      if (previous && account.analysis !== previous) {
+        warn(
+          "В другой вкладке изменился отчёт. Откройте «Мой разбор», чтобы посмотреть новую версию.",
+        );
         return;
       }
 
@@ -120,18 +141,20 @@ export default function QuickStart({
         }
       }
 
+      if (minutes > 0) profile = { ...profile, minutes };
       if (details) {
         progress("Сохраняем черновик…");
-        if (
-          !story ||
-          (!(await api<Account>("/me")).analysis && !(await hasDraft()))
-        ) {
+        if (account.analysis) {
+          review(account, {
+            profile,
+            step: story ? (profile.goal ? 6 : 3) : 0,
+          });
+          return;
+        }
+        if (!(await hasDraft())) {
           await api(
             "/onboarding/draft",
-            {
-              profile,
-              step: story ? (profile.goal ? 6 : 3) : 0,
-            },
+            { profile, step: story ? (profile.goal ? 6 : 3) : 0 },
             "PUT",
           );
         }
@@ -141,6 +164,9 @@ export default function QuickStart({
           profile = { ...profile, priorities: ["Другое"] };
         const submission = {
           profile,
+          ...(account.analysis
+            ? { correct: true, previousId: account.analysis }
+            : {}),
           externalVersion: canSend && external ? "deepseek-v1" : undefined,
         };
         const body = JSON.stringify(submission);
@@ -158,7 +184,7 @@ export default function QuickStart({
 
   return (
     <form
-      className={styles.form}
+      className={styles.form + " " + s.start}
       onSubmit={(e) => {
         e.preventDefault();
         void send(
@@ -167,39 +193,87 @@ export default function QuickStart({
         );
       }}
     >
-      <div className={styles.orbit} aria-hidden="true">
-        <svg width="98" height="44" viewBox="0 0 98 44" fill="none">
-          <path d="M1 22H30C56 22 58 6 80 6H89" stroke="#998cf6" />
-          <path d="M1 22H90" stroke="#6652e8" />
-          <path d="M1 22H30C56 22 58 38 80 38H89" stroke="#50ad9c" />
-          <circle cx="89" cy="6" r="3" fill="#b5a7ff" />
-          <circle cx="89" cy="22" r="3" fill="#6652e8" />
-          <circle cx="89" cy="38" r="3" fill="#60cdb4" />
-          <circle cx="31" cy="22" r="12" fill="#6652e8" fillOpacity=".08" />
-          <circle
-            cx="31"
-            cy="22"
-            r="6"
-            fill="#6652e8"
-            stroke="#fff"
-            strokeWidth="2"
-          />
+      <div className={s.prelude} aria-hidden="true">
+        <svg viewBox="0 0 310 78" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="arc">
+              <stop stopColor="#613aff" />
+              <stop offset="1" stopColor="#00a799" />
+            </linearGradient>
+            <radialGradient id="pearl" cx="30%" cy="20%" r="80%">
+              <stop stopColor="#fff" />
+              <stop offset=".34" stopColor="#c6d9ff" />
+              <stop offset=".83" stopColor="#7554ff" />
+              <stop offset="1" stopColor="#3a2eb9" />
+            </radialGradient>
+          </defs>
+          {Array.from({ length: 18 }, (_, i) => (
+            <path
+              key={i}
+              d={`M-8 ${65 - i * 1.9} C 64 ${96 - i * 3.1}, 115 ${-26 + i * 4.5}, 183 39 S275 ${83 - i * 4},338 ${21 + i * 2.7}`}
+              fill="none"
+              stroke="url(#arc)"
+              strokeWidth=".8"
+              opacity=".48"
+            />
+          ))}
+          <circle cx="183" cy="39" r="13" fill="url(#pearl)" stroke="#fff" />
+          <circle cx="72" cy="46" r="5" fill="url(#pearl)" />
         </svg>
+        <span>ALTER / 2027</span>
       </div>
-      <h1>Создание персональной модели жизни</h1>
-      <p className={styles.lead}>Начните с одной фразы.</p>
+      <h1>Что хочется изменить в 2027-м?</h1>
+      <p className={styles.lead}>
+        Выберите идею или напишите свою. Покажем, с чего начать в январе и к
+        чему вы можете прийти к декабрю.
+      </p>
+      {existingDraft && (
+        <button
+          className="link"
+          type="button"
+          onClick={() => resume().catch((e) => warn(message(e)))}
+        >
+          Продолжить черновик
+        </button>
+      )}
       <fieldset disabled={busy} className={styles.fields}>
+        <div className={s.suggestions} role="group" aria-label="Начать с идеи">
+          {[
+            ["Сменить работу", "Хочу сменить работу"],
+            ["Научиться рисовать", "Хочу научиться рисовать"],
+            ["Быть с семьёй", "Хочу проводить больше времени с семьёй"],
+          ].map(([label, idea]) => (
+            <button
+              type="button"
+              key={label}
+              aria-pressed={text === idea}
+              disabled={custom}
+              onClick={() => {
+                setMinutes(0);
+                write(text === idea ? "" : idea);
+                setModel(undefined);
+                setAnswer("");
+                warn("");
+                input.current?.focus();
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <label className={styles.story}>
-          Расскажите о себе и своих планах
+          Ваша цель
           <textarea
             ref={input}
             name="life"
-            rows={4}
+            rows={3}
             maxLength={900}
             value={text}
             autoComplete="off"
-            placeholder="Работаю в продажах. Хочу перейти в аналитику, но пока не знаю, хватит ли опыта…"
+            placeholder="Например, хочу перейти в аналитику. Могу учиться по два часа в неделю…"
             onChange={(e) => {
+              if (!e.target.value.trim()) setMinutes(0);
+              setCustom(!!e.target.value);
               write(e.target.value);
               setModel(undefined);
               setAnswer("");
@@ -210,6 +284,37 @@ export default function QuickStart({
             {text.length} / 900
           </span>
         </label>
+        {text.trim().length >= 3 && (
+          <section className={s.time}>
+            <strong>Сколько времени есть в неделю?</strong>
+            <div
+              className={s.suggestions}
+              role="group"
+              aria-label="Время на цель"
+            >
+              {[15, 30, 60, 120].map((m) => (
+                <button
+                  type="button"
+                  key={m}
+                  aria-pressed={minutes === m}
+                  onClick={() => setMinutes(minutes === m ? 0 : m)}
+                >
+                  {m < 60 ? m + " мин" : m / 60 + " ч"}
+                </button>
+              ))}
+            </div>
+            <small aria-live="polite">
+              {minutes ? (
+                <>
+                  За 52 недели получится <b>{(minutes * 52) / 60} ч</b>. Это
+                  время учтём в разборе.
+                </>
+              ) : (
+                "Необязательно. Если время есть в тексте, возьмём его оттуда."
+              )}
+            </small>
+          </section>
+        )}
         {model && (
           <label>
             {model.question || "Что вы хотите изменить за ближайший год?"}
@@ -229,7 +334,9 @@ export default function QuickStart({
           </label>
         )}
         <small>
-          Используйте вымышленные данные. Не указывайте контакты.{" "}
+          {commercial
+            ? "Оставьте за рамками имена, контакты и сведения о здоровье."
+            : "Используйте вымышленные данные. Не указывайте контакты."}{" "}
           <a target="_blank" rel="noreferrer" href="/legal/privacy">
             Как хранятся ответы
           </a>
@@ -254,10 +361,16 @@ export default function QuickStart({
         )}
         {canSend && <ExternalChoice checked={external} change={choose} />}
         {error && <p role="alert">{error}</p>}
-        <button className={styles.submit} type="submit">
+        <GlassButton
+          material="tinted"
+          className={"bg-[#6046df] text-white w-full " + s.go}
+          size="lg"
+          type="submit"
+          disabled={busy}
+        >
           <span aria-live="polite">{status || "Начать анализ"}</span>
           <ArrowRight size={20} aria-hidden />
-        </button>
+        </GlassButton>
         <button
           className={styles.secondary}
           type="submit"

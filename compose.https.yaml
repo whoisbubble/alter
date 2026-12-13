@@ -1,0 +1,8 @@
+# Only when Caddy owns the WHOLE origin and 80/443 are free. Requires Compose >=2.24.4.
+services:
+  caddy:
+    command: ["caddy", "run", "--adapter", "caddyfile", "--config", "/etc/caddy/Caddyfile.production"]
+    ports: !override
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"

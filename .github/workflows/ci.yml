@@ -87,6 +87,10 @@ jobs:
       - name: Browser acceptance
         working-directory: apps/web
         run: pnpm e2e
+      - name: Validate production ingress
+        run: node infra/test-production.mjs
+      - name: Smoke test isolated production services
+        run: node infra/test-stack.mjs
       - if: failure()
         run: |
           docker compose ps --all

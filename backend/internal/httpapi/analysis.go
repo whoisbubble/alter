@@ -174,6 +174,7 @@ func (s *server) result(w http.ResponseWriter, r *http.Request) {
 	var state, stage string
 	var unlocked, current bool
 	var lockedAmount *int64
+	var plategaID string
 	// Project the portrait and year from this revision's profile and plan, including
 	// reports created before portraits existed. Keep pending results null.
 	var data *struct {
@@ -184,8 +185,10 @@ func (s *server) result(w http.ResponseWriter, r *http.Request) {
 	var plan *analysis.Plan
 	var p analysis.Profile
 	err = s.pool.QueryRow(r.Context(), `SELECT j.status,j.stage,a.result,a.plan,a.profile,a.is_current,EXISTS(SELECT 1 FROM entitlements e WHERE e.analysis_id=a.id AND e.user_id=a.user_id AND e.revoked_at IS NULL),
- (SELECT o.amount_minor FROM orders o WHERE o.analysis_id=a.id AND o.user_id=a.user_id AND o.sku='LIFE_REPORT' AND o.provider='fixture')
- FROM analyses a JOIN jobs j ON j.analysis_id=a.id WHERE a.id=$1 AND a.user_id=$2`, id, me(r).UserID).Scan(&state, &stage, &data, &plan, &p, &current, &unlocked, &lockedAmount)
+ quote.amount_minor,COALESCE(quote.platega_id,'')
+ FROM analyses a JOIN jobs j ON j.analysis_id=a.id
+ LEFT JOIN LATERAL (SELECT o.amount_minor,CASE WHEN o.provider='platega' THEN o.id::text END AS platega_id FROM orders o WHERE o.analysis_id=a.id AND o.user_id=a.user_id AND o.sku='LIFE_REPORT' AND o.provider IN ('fixture','platega') AND o.status<>'canceled' ORDER BY (o.status='fulfilled') DESC, o.created_at DESC LIMIT 1) quote ON true
+ WHERE a.id=$1 AND a.user_id=$2`, id, me(r).UserID).Scan(&state, &stage, &data, &plan, &p, &current, &unlocked, &lockedAmount, &plategaID)
 	if err != nil {
 		problem(w, err)
 		return
@@ -199,7 +202,7 @@ func (s *server) result(w http.ResponseWriter, r *http.Request) {
 	if lockedAmount != nil && *lockedAmount != offer.Amount {
 		offer.Amount, offer.Regular, offer.EndsAt = *lockedAmount, *lockedAmount, nil
 	}
-	send(w, 200, obj{"offer": offer, "current": current, "unlocked": unlocked, "demoCheckout": current && me(r).Channel == "dev", "price": offer.Amount, "status": state, "stage": stage, "result": data, "profile": p})
+	send(w, 200, obj{"offer": offer, "current": current, "unlocked": unlocked, "plategaOrderId": plategaID, "plategaCheckout": (current || plategaID != "") && s.cfg.Production && s.cfg.Payment.Enabled && me(r).Channel == "email", "demoCheckout": !s.cfg.Production && current && me(r).Channel == "dev", "price": offer.Amount, "status": state, "stage": stage, "result": data, "profile": p})
 }
 func (s *server) retry(w http.ResponseWriter, r *http.Request) {
 	if !s.allow("generate:"+me(r).UserID.String(), 10) {

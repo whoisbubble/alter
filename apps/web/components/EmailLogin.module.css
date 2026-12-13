@@ -1,0 +1,136 @@
+.sheet {
+  width: min(440px, calc(100% - var(--inset-left) - var(--inset-right) - 24px));
+  margin: auto;
+  padding: 0;
+  max-height: calc(100dvh - var(--inset-top) - var(--safe) - 24px);
+  overscroll-behavior: contain;
+  overflow: auto;
+  border-radius: 30px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  border: 1px solid white;
+  background:
+    radial-gradient(ellipse at 2% 2%, #dad9ff 0%, transparent 52%),
+    radial-gradient(ellipse at 100% -8%, #d2f4f8 0%, transparent 50%), #fafafff7;
+  box-shadow:
+    0 20px 72px #20194e30,
+    0 6px 12px #28265b12;
+}
+.sheet::backdrop {
+  background: rgb(24 22 59 / 0.32);
+  backdrop-filter: blur(8px);
+}
+.sheet form {
+  padding: clamp(20px, 5vw, 32px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 17px;
+}
+.top,
+.links {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.seal,
+.close {
+  display: grid;
+  place-items: center;
+  height: 44px;
+  width: 44px;
+  border-radius: 50%;
+}
+.seal {
+  color: #553ece;
+  background: #ffffffb3;
+  border: 1px solid white;
+}
+.close {
+  color: #292948;
+  background: #ffffff7d;
+}
+.close:hover {
+  background: #fff;
+}
+.sheet h2 {
+  font-size: clamp(1.55rem, 5vw, 1.9rem);
+  letter-spacing: -0.035em;
+  word-spacing: 0.035em;
+}
+.sheet p {
+  font-size: 0.96rem;
+  line-height: 1.55;
+  margin-top: -7px;
+  color: #494c68;
+}
+.sheet p b {
+  color: #252745;
+  font-weight: 690;
+}
+.sheet label {
+  font-size: 0.91rem;
+}
+.sheet input[name="code"] {
+  text-align: center;
+  font-size: clamp(1.16rem, 4vw, 1.5rem);
+  letter-spacing: 0.28em;
+  font-weight: 710;
+  font-variant-numeric: tabular-nums;
+}
+.sheet input[aria-invalid="true"] {
+  border-color: #ad2c44;
+}
+.sheet .error {
+  color: #a11634;
+  font-size: 0.91rem;
+}
+.sheet small {
+  text-align: center;
+  font-size: 0.85rem;
+}
+.links {
+  flex-wrap: wrap;
+  justify-content: space-evenly;
+  column-gap: 16px;
+  row-gap: 0;
+  margin-block: -6px;
+}
+.links button,
+.sheet a {
+  color: #4632b4;
+  font-weight: 670;
+}
+.links button {
+  min-height: 44px;
+  font-size: 0.885rem;
+}
+.links button:disabled {
+  color: #585978;
+  opacity: 1;
+  font-weight: 540;
+}
+.sheet a,
+.links button:hover:enabled {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (max-height: 480px) {
+  .sheet form {
+    padding: 16px 21px;
+    gap: 12px;
+  }
+  .top {
+    justify-content: end;
+    height: 0;
+  }
+  .seal {
+    display: none;
+  }
+  .close {
+    transform: translateY(12px);
+  }
+  .sheet h2 {
+    padding-right: 44px;
+  }
+}

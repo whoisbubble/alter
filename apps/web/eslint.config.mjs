@@ -7,6 +7,7 @@ export default defineConfig([
   globalIgnores([
     ".next/**",
     "public/appearance/runtime/**",
+    "components/liquid-glass/**", // Vendored, unmodified MIT sources.
     "next-env.d.ts",
     "test-results/**",
     "playwright-report/**",

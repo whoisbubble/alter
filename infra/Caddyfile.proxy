@@ -1,0 +1,20 @@
+{
+	admin off
+	auto_https off
+	log default {
+		exclude http.log
+	}
+	# Only used behind the host's loopback-bound HTTPS terminator.
+	# Its X-Real-IP must replace any value sent by the browser.
+	servers :8080 {
+		trusted_proxies static private_ranges
+		trusted_proxies_strict
+		client_ip_headers X-Real-IP
+	}
+}
+
+import alter.routes
+
+:8080 {
+	import alter
+}

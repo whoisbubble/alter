@@ -1,0 +1,13 @@
+{
+	admin off
+	log default {
+		# Do not include webhook credentials or request URLs in error logs.
+		exclude http.log
+	}
+}
+
+import alter.routes
+
+bostoncrew.ru {
+	import alter
+}

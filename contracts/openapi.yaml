@@ -1,15 +1,17 @@
 openapi: 3.1.1
 info:
   title: ALTER by bostoncrew
-  version: 0.5.0
-  description: Контракт локального стенда. Используйте вымышленные данные. Go ограничивает тело запроса 16 384
-    байтами. Для изменяющих запросов нужны Origin и X-Alter. Клиент хранит сессию в HttpOnly cookie. Приватные
-    данные доступны только владельцу. Маршрут /card обслуживается Next.js на том же origin. Внешние платежи и передача
-    анкет в ИИ отключены.
+  version: 0.6.0
+  description: >-
+    Основной адрес сайта https://bostoncrew.ru. Режим определяет GET /api/v1/config. Go принимает тела запросов
+    до 16 384 байт. Для изменяющих запросов браузера нужны Origin и X-Alter. Уведомления Platega требуют
+    двух заголовков магазина. Приватные данные доступны владельцу по HttpOnly cookie. Маршрут /card
+    обслуживает Next.js на том же домене.
 servers:
   - {url: /, description: 'Тот же origin, что у веб-приложения.'}
 security:
   - Session: []
+  - LocalSession: []
 tags:
   - {name: Сервис}
   - {name: Источники}
@@ -17,7 +19,7 @@ tags:
   - {name: Профиль}
   - {name: Анкета}
   - {name: Анализ}
-  - {name: Демозаказы}
+  - {name: Заказы}
   - {name: Карточки}
 paths:
   /api/v1/healthz:
@@ -61,7 +63,7 @@ paths:
       security: []
       responses:
         '200':
-          description: Конфигурация локального стенда.
+          description: Каналы входа, версия согласия, доступность оплаты и цена нового заказа.
           headers:
             X-Request-ID: {$ref: '#/components/headers/RequestId'}
             Cache-Control: {$ref: '#/components/headers/NoStore'}
@@ -94,8 +96,8 @@ paths:
     post:
       tags: [Вход]
       operationId: loginDev
-      summary: Создать локальный демопрофиль
-      description: Передайте пустой объект JSON. Каждый вход создаёт новую личность.
+      summary: Создать локальный тестовый профиль
+      description: Доступно только при dev=true. Передайте пустой объект JSON. Каждый вход создаёт новый профиль.
       security: []
       parameters:
         - {$ref: '#/components/parameters/Origin'}
@@ -128,7 +130,7 @@ paths:
       tags: [Вход]
       operationId: loginMax
       summary: Проверить данные MAX
-      description: Сервер принимает initData либо фрагмент с WebAppData. Без настроенного токена проверка отклоняется.
+      description: Только локальный режим. При max=true сервер проверяет initData либо фрагмент с WebAppData.
       security: []
       parameters:
         - {$ref: '#/components/parameters/Origin'}
@@ -159,7 +161,7 @@ paths:
       tags: [Вход]
       operationId: loginTelegram
       summary: Проверить данные Telegram
-      description: Передайте исходное initData. Без настроенного токена проверка отклоняется.
+      description: Только локальный режим. При telegram=true передайте исходное initData.
       security: []
       parameters:
         - {$ref: '#/components/parameters/Origin'}
@@ -190,8 +192,8 @@ paths:
       tags: [Вход]
       operationId: startEmailLogin
       summary: Запросить одноразовый код
-      description: В стандартной локальной сборке SMTP не подключён, ответ 503. В тесте с внедрённым отправителем
-        запрос действует десять минут. Ответ 202 не подтверждает доставку.
+      description: При email=true код действует 10 минут с момента запроса. Ответ 202 не подтверждает
+        доставку. В локальном режиме SMTP отключён и сервер возвращает 503.
       security: []
       parameters:
         - {$ref: '#/components/parameters/Origin'}
@@ -221,8 +223,8 @@ paths:
       tags: [Вход]
       operationId: verifyEmailLogin
       summary: Подтвердить код из письма
-      description: В стандартной сборке ответ 503. При подключённом отправителе доступно пять попыток. Использованный
-        код аннулируется.
+      description: Пять неверных попыток аннулируют код. При успехе сервер погашает код, выдаёт новую сессию
+        и отзывает предыдущую cookie этого браузера. В локальном режиме проверка отключена.
       security: []
       parameters:
         - {$ref: '#/components/parameters/Origin'}
@@ -276,7 +278,7 @@ paths:
     get:
       tags: [Профиль]
       operationId: getAccount
-      summary: Узнать канал, статус согласия, ID текущего анализа и список купленных демоотчётов
+      summary: Проверить вход, согласие, текущий анализ и купленные отчёты
       responses:
         '200':
           description: Состояние учётной записи.
@@ -293,9 +295,9 @@ paths:
     delete:
       tags: [Профиль]
       operationId: deleteAccount
-      summary: Удалить локальный профиль и связанные записи
-      description: Потребуется явное подтверждение. Каскадно удаляются сессии, согласия, черновик, все версии анализа, задания
-        и демонстрационные заказы.
+      summary: Удалить профиль и связанные записи
+      description: Потребуется явное подтверждение. Сервер удаляет сессии, согласия, черновик, все версии анализа,
+        задания, заказы и права доступа. Журнал сверки платежей Platega хранится отдельно от профиля.
       parameters:
         - {$ref: '#/components/parameters/Origin'}
         - {$ref: '#/components/parameters/Alter'}
@@ -587,11 +589,13 @@ paths:
         '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/orders:
     post:
-      tags: [Демозаказы]
-      operationId: createDemoOrder
-      summary: Создать или получить демонстрационный заказ
-      description: Только текущая версия в канале dev. Сумму и валюту определяет сервер. Для одной пары анализа и SKU повторно возвращается
-        тот же заказ. Реального списания нет.
+      tags: [Заказы]
+      operationId: createOrder
+      summary: Создать заказ на полный отчёт или получить уже открытый заказ
+      description: Новый заказ доступен для текущего готового анализа после согласия, если результат допускает продажу.
+        Сервер определяет сумму и валюту. На сайте нужен вход по почте. В Platega передаются UUID заказа, UUID
+        профиля и подтверждённая почта. Повторите запрос с тем же ключом при потере ответа. После отмены для новой
+        попытки нужен новый ключ. В локальном канале dev заказ создаётся без внешнего платежа.
       parameters:
         - {$ref: '#/components/parameters/Origin'}
         - {$ref: '#/components/parameters/Alter'}
@@ -603,7 +607,7 @@ paths:
             schema: {$ref: '#/components/schemas/CreateOrder'}
       responses:
         '200':
-          description: Заказ в тестовом контуре.
+          description: Сумма и состояние заказа. При оплате через Platega ссылка может появиться позже.
           headers:
             X-Request-ID: {$ref: '#/components/headers/RequestId'}
             Cache-Control: {$ref: '#/components/headers/NoStore'}
@@ -615,13 +619,83 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/Missing'}
+        '409': {$ref: '#/components/responses/Conflict'}
         '429': {$ref: '#/components/responses/Limited'}
+        '500': {$ref: '#/components/responses/Failed'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/orders/{id}:
+    get:
+      tags: [Заказы]
+      operationId: getOrderStatus
+      summary: Получить статус своего заказа Platega и доступ к отчёту
+      description: На сайте после входа и подтверждения согласия. Сервер при необходимости уточняет статус
+        у провайдера. При сбое внешней проверки сохраняется последнее подтверждённое состояние.
+        Возврат браузера на /app?order={id} сам по себе не подтверждает оплату.
+      security:
+        - Session: []
+      parameters:
+        - {$ref: '#/components/parameters/OrderId'}
+        - {$ref: '#/components/parameters/Alter'}
+      responses:
+        '200':
+          description: Текущее состояние заказа и фактическое право на чтение отчёта.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PlategaOrder'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '429': {$ref: '#/components/responses/Limited'}
+        '500': {$ref: '#/components/responses/Failed'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /webhooks/platega:
+    post:
+      tags: [Заказы]
+      operationId: receivePlategaNotice
+      summary: Принять уведомление Platega о разовой оплате или возврате
+      description: >-
+        Только для Platega. Нужен ровно один экземпляр каждого заголовка магазина. Cookie, Origin и X-Alter
+        не нужны. В теле запрещены повторяющиеся ключи верхнего уровня, включая варианты с другим регистром.
+        Суммы в уведомлении указаны в рублях. Сервер сверяет реквизиты с сохранённой попыткой,
+        учитывает повторные доставки и запрашивает статус у провайдера до выдачи или отзыва права.
+      security:
+        - PlategaMerchant: []
+          PlategaSecret: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PlategaNotice'}
+      responses:
+        '200':
+          description: Уведомление сохранено. Если статус не удалось сверить, сервер повторит запрос в фоне.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Ok'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '403':
+          description: Отклонена авторизация магазина, формат тела или статус события.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '409': {$ref: '#/components/responses/Conflict'}
         '500': {$ref: '#/components/responses/Failed'}
         '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/orders/{id}/demo-confirm:
     post:
-      tags: [Демозаказы]
+      tags: [Заказы]
       operationId: confirmDemoOrder
+      security:
+        - LocalSession: []
       summary: Подтвердить тестовый заказ без оплаты
       description: Только текущая версия, канал dev и провайдер fixture. Подтверждение уже исполненного заказа не выдаёт право
         повторно.
@@ -727,7 +801,7 @@ paths:
         '403': {description: 'Выбранный шаблон недоступен для этой версии, нет тела запроса либо отклонены Origin, X-Alter или согласие.'}
         '404': {description: Карточка недоступна для этого анализа.}
         '413': {description: Превышено 2048 байт.}
-        '422': {description: Заголовок не помещается в две строки, подпись в четыре или композиция перегружена.}
+        '422': {description: 'Заголовок не помещается в две строки, подпись в четыре или композиция перегружена.'}
         '429': {description: Превышен лимит рендера.}
         '500': {description: Ошибка сервера.}
         '503': {description: Go API временно недоступен.}
@@ -736,9 +810,23 @@ components:
     Session:
       type: apiKey
       in: cookie
+      name: __Host-alter_session
+      description: Только сайт. Secure, HttpOnly, SameSite=Lax и Path=/. Срок по умолчанию 168 часов.
+    LocalSession:
+      type: apiKey
+      in: cookie
       name: alter_session
-      description: HttpOnly, SameSite=Lax и Path=/. Срок по умолчанию 168 часов. В локальной сборке используется
-        HTTP.
+      description: Только локальная среда. HttpOnly, SameSite=Lax и Path=/.
+    PlategaMerchant:
+      type: apiKey
+      in: header
+      name: X-MerchantId
+      description: UUID магазина.
+    PlategaSecret:
+      type: apiKey
+      in: header
+      name: X-Secret
+      description: Секрет из настроек магазина. Хранится только на сервере.
   parameters:
     Origin:
       in: header
@@ -746,7 +834,7 @@ components:
       required: true
       description: Должен точно совпадать с PUBLIC_APP_URL. Браузер выставляет заголовок сам.
       schema: {type: string, format: uri}
-      example: http://localhost:3000
+      example: https://bostoncrew.ru
     Alter:
       in: header
       name: X-Alter
@@ -771,7 +859,7 @@ components:
       in: path
       name: id
       required: true
-      description: UUID демонстрационного заказа владельца.
+      description: UUID заказа владельца.
       schema: {$ref: '#/components/schemas/ID'}
   headers:
     RequestId:
@@ -782,7 +870,7 @@ components:
     NoSniff:
       schema: {type: string, const: nosniff}
     SessionCookie:
-      description: Установка либо отзыв cookie alter_session.
+      description: Установка либо отзыв __Host-alter_session на сайте или alter_session при разработке.
       schema: {type: string}
   responses:
     Invalid:
@@ -804,7 +892,7 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
     Forbidden:
-      description: Отклонены Origin, X-Alter, согласие или канал доступа.
+      description: Действие запрещено, отсутствует согласие или отклонены заголовки запроса.
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestId'}
         Cache-Control: {$ref: '#/components/headers/NoStore'}
@@ -894,7 +982,11 @@ components:
         ok: {type: boolean, const: true}
     ReportOffer:
       type: object
-      description: Разовый демозаказ в копейках. Вне акции amount и regular совпадают. В ранее созданном заказе применяется его сохранённая сумма.
+      description: Цена одного полного отчёта в копейках. Вне акции amount и regular совпадают.
+        Тариф regular применяется с endsAt. Сумма ранее созданного заказа остаётся прежней.
+      examples:
+        - {amount: 15000, regular: 20000, endsAt: '2027-01-11T00:00:00+10:00'}
+        - {amount: 20000, regular: 20000}
       additionalProperties: false
       required: [amount, regular]
       properties:
@@ -904,14 +996,35 @@ components:
     Config:
       type: object
       additionalProperties: false
-      required: [dev, max, telegram, consent, offer]
+      required: [dev, email, platega, max, telegram, consent, offer]
       properties:
         offer: {$ref: '#/components/schemas/ReportOffer'}
-        externalVersion: {type: string, const: deepseek-v1, description: Только если доступен выбор DeepSeek для вымышленных ответов.}
-        dev: {type: boolean, const: true}
+        externalVersion: {type: string, const: deepseek-v1, description: Только если доступен выбор DeepSeek.}
+        dev: {type: boolean}
+        email: {type: boolean}
+        platega: {type: boolean}
         max: {type: boolean}
         telegram: {type: boolean}
-        consent: {type: string, const: local-1}
+        consent: {$ref: '#/components/schemas/ConsentVersion'}
+      if:
+        properties:
+          dev: {const: false}
+      then:
+        properties:
+          email: {const: true}
+          platega: {const: true}
+          max: {const: false}
+          telegram: {const: false}
+          consent: {const: web-1}
+      else:
+        properties:
+          email: {const: false}
+          platega: {const: false}
+          consent: {const: local-1}
+    ConsentVersion:
+      type: string
+      enum: [web-1, local-1]
+      description: На сайте действует web-1. Локальный стенд принимает local-1.
     MessengerLaunch:
       type: object
       additionalProperties: false
@@ -967,7 +1080,7 @@ components:
           description: UUID текущей версии анализа либо пустая строка до первого запуска.
         purchases:
           type: array
-          description: Доступные купленные демоотчёты по всем версиям, от последних покупок к первым.
+          description: Открытые отчёты по всем версиям, от последних покупок к первым.
           items:
             type: object
             additionalProperties: false
@@ -984,7 +1097,7 @@ components:
       properties:
         adult: {type: boolean, const: true}
         accepted: {type: boolean, const: true}
-        version: {type: string, const: local-1}
+        version: {$ref: '#/components/schemas/ConsentVersion'}
     DeleteAccount:
       type: object
       additionalProperties: false
@@ -1229,13 +1342,22 @@ components:
     Analysis:
       type: object
       additionalProperties: false
-      required: [current, unlocked, demoCheckout, price, offer, status, stage, result, profile]
+      required: [current, unlocked, demoCheckout, plategaCheckout, price, offer, status, stage, result, profile]
       properties:
         current:
           type: boolean
           description: Запрошена текущая версия анализа владельца.
         unlocked: {type: boolean}
-        demoCheckout: {type: boolean}
+        demoCheckout: {type: boolean, description: Путь для тестового заказа при разработке.}
+        plategaCheckout:
+          type: boolean
+          description: Доступен канал Platega для текущего анализа или уже созданного заказа.
+        plategaOrderId:
+          type: string
+          oneOf:
+            - {$ref: '#/components/schemas/ID'}
+            - {const: ''}
+          description: UUID заказа Platega на эту версию. Если заказа нет или все заказы отменены, приходит пустая строка.
         price: {$ref: '#/components/schemas/Amount'}
         offer: {$ref: '#/components/schemas/ReportOffer'}
         status:
@@ -1293,8 +1415,94 @@ components:
         sku: {type: string, const: LIFE_REPORT}
     OrderState:
       type: string
-      enum: [pending, fulfilled, revoked]
+      enum: [pending, fulfilled, canceled, review, revoked]
+      description: >-
+        pending — платёж ожидается. fulfilled — оплата подтверждена. canceled — заказ отменён.
+        review — статус уточняется или открыт спор. revoked — доступ отозван после возврата.
+        Фактический доступ к конкретному отчёту показывает unlocked.
     Order:
+      oneOf:
+        - {$ref: '#/components/schemas/PlategaOrder'}
+        - {$ref: '#/components/schemas/DemoOrder'}
+    PlategaOrder:
+      type: object
+      additionalProperties: false
+      required: [id, analysisId, amount, currency, demo, provider, status, unlocked]
+      properties:
+        id: {$ref: '#/components/schemas/ID'}
+        analysisId: {$ref: '#/components/schemas/ID'}
+        amount: {$ref: '#/components/schemas/Amount'}
+        currency: {type: string, const: RUB}
+        demo: {type: boolean, const: false}
+        provider: {type: string, const: platega}
+        status: {$ref: '#/components/schemas/OrderState'}
+        unlocked: {type: boolean}
+        redirect:
+          type: string
+          format: uri
+          pattern: '^https://'
+          maxLength: 4096
+          description: Ссылка из ответа провайдера. Пока ссылки нет, проверяйте состояние по UUID заказа.
+      if:
+        required: [redirect]
+      then:
+        properties:
+          status: {const: pending}
+          unlocked: {const: false}
+    PlategaRubles:
+      type: number
+      minimum: 0.01
+      multipleOf: 0.01
+      description: Число рублей с точностью до двух знаков после точки. Строки и экспоненциальная запись запрещены.
+    PlategaNotice:
+      type: object
+      required: [id, status, currency, amount, payload, paymentMethod]
+      properties:
+        id:
+          $ref: '#/components/schemas/ID'
+          description: UUID транзакции провайдера.
+          not: {const: 00000000-0000-0000-0000-000000000000}
+        status:
+          type: string
+          enum: [CONFIRMED, CANCELED, DISPUTED, CHARGEBACKED, PARTIALLY_REFUNDED]
+        currency: {type: string, const: RUB}
+        amount: {$ref: '#/components/schemas/PlategaRubles'}
+        payload:
+          $ref: '#/components/schemas/ID'
+          description: UUID ранее созданного заказа ALTER.
+        paymentMethod:
+          type: integer
+          enum: [2, 3, 5, 11, 12, 13, 14]
+          description: Код должен совпадать с методом при создании заказа.
+        subscriptionId:
+          enum: [null, 00000000-0000-0000-0000-000000000000]
+          description: Сайт принимает только разовые платежи.
+        refundId:
+          oneOf:
+            - {$ref: '#/components/schemas/ID'}
+            - {type: 'null'}
+        refundStatus: {type: string, enum: [Succeeded, Declined]}
+        refundAmount:
+          $ref: '#/components/schemas/PlategaRubles'
+          description: Сумма возврата не превышает исходную сумму заказа.
+      if:
+        anyOf:
+          - properties:
+              status: {const: PARTIALLY_REFUNDED}
+          - required: [refundId]
+            properties:
+              refundId:
+                type: string
+                not: {const: 00000000-0000-0000-0000-000000000000}
+          - required: [refundAmount]
+          - required: [refundStatus]
+      then:
+        required: [refundId, refundStatus, refundAmount]
+        properties:
+          refundId:
+            type: string
+            not: {const: 00000000-0000-0000-0000-000000000000}
+    DemoOrder:
       type: object
       additionalProperties: false
       required: [id, amount, currency, status, demo]
@@ -1302,7 +1510,7 @@ components:
         id: {$ref: '#/components/schemas/ID'}
         amount: {$ref: '#/components/schemas/Amount'}
         currency: {type: string, const: RUB}
-        status: {$ref: '#/components/schemas/OrderState'}
+        status: {type: string, enum: [pending, fulfilled, revoked]}
         demo: {type: boolean, const: true}
     DemoConfirmation:
       type: object
@@ -1470,7 +1678,7 @@ components:
         user_id: {$ref: '#/components/schemas/ID'}
         analysis_id: {$ref: '#/components/schemas/ID'}
         sku: {type: string, const: LIFE_REPORT}
-        provider: {type: string, const: fixture}
+        provider: {type: string, enum: [fixture, platega]}
         currency: {type: string, const: RUB}
         amount_minor: {$ref: '#/components/schemas/Amount'}
         idempotency_key: {$ref: '#/components/schemas/ID'}

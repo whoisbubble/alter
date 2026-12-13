@@ -11,4 +11,6 @@ FROM pg_tables
 WHERE schemaname = 'public'
   AND tablename IN ('orders', 'entitlements', 'payment_events')
 \gexec
+GRANT SELECT, INSERT, UPDATE ON platega_attempts, platega_events TO alter_app;
+GRANT SELECT, INSERT, DELETE ON platega_links TO alter_app;
 COMMIT;

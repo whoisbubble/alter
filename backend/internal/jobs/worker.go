@@ -17,6 +17,7 @@ import (
 )
 
 type Worker struct {
+	Production bool
 	Pool       *pgxpool.Pool
 	AI         analysis.AIProvider
 	External   analysis.AIProvider
@@ -175,13 +176,17 @@ func (w Worker) process(ctx context.Context, id, lock uuid.UUID) error {
 // Verify a live lease and current consent immediately before spending a reservation.
 // A failed or interrupted provider call also consumes its slot.
 func (w Worker) reserve(ctx context.Context, id, lock uuid.UUID) error {
+	consent := "local-1"
+	if w.Production {
+		consent = config.PublicConsent
+	}
 	tag, err := w.Pool.Exec(ctx, `INSERT INTO external_budget (utc_day,reservations)
 	SELECT (now() AT TIME ZONE 'UTC')::date,1 FROM analyses a JOIN jobs j ON j.analysis_id=a.id
 	WHERE a.id=$1 AND a.is_current AND a.external_version=$3 AND a.external_accepted_at IS NOT NULL
 	AND j.locked_by=$2 AND j.lease_until>now() AND j.status='working'
-	AND EXISTS(SELECT 1 FROM user_consents c WHERE c.user_id=a.user_id AND c.adult AND c.version='local-1')
+	AND EXISTS(SELECT 1 FROM user_consents c WHERE c.user_id=a.user_id AND c.adult AND c.version=$5)
 	ON CONFLICT (utc_day) DO UPDATE SET reservations=external_budget.reservations+1
-	WHERE external_budget.reservations<$4`, id, lock, config.ExternalVersion, w.DailyLimit)
+	WHERE external_budget.reservations<$4`, id, lock, config.ExternalVersion, w.DailyLimit, consent)
 	if err != nil {
 		return err
 	}

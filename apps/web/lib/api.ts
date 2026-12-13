@@ -60,6 +60,8 @@ export type Report = {
   current: boolean;
   unlocked: boolean;
   demoCheckout: boolean;
+  plategaCheckout?: boolean;
+  plategaOrderId?: string;
   price: number;
   status: "ready" | "working" | "queued" | "failed";
   stage: string;
@@ -72,6 +74,8 @@ export type Config = {
   telegram: boolean;
   max: boolean;
   dev: boolean;
+  email?: boolean;
+  platega?: boolean;
   consent: string;
 };
 export class ApiError extends Error {

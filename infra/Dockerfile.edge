@@ -1,0 +1,21 @@
+# Static landing page at /2027/, produced from the same locked font files as the app.
+FROM node:24.19.0-bookworm-slim@sha256:a9f5f7c91a432850b2a8a7797adf5eadb6c733ceed61167806cee7ea7fbc29df AS campaign
+WORKDIR /app/apps/web
+RUN npm install -g pnpm@11.25.0 && chown -R node:node /app
+USER node
+COPY --chown=node:node apps/web/package.json apps/web/pnpm-lock.yaml ./
+RUN --mount=type=cache,target=/home/node/.local/share/pnpm/store,uid=1000,gid=1000 \
+    pnpm install --frozen-lockfile --ignore-scripts --prod
+COPY --chown=node:node apps/web/public/logo.png apps/web/public/Manrope.LICENSE ./public/
+WORKDIR /app
+COPY --chown=node:node infra/build-campaign.mjs ./infra/
+COPY --chown=node:node infra/campaign/ ./infra/campaign/
+RUN node infra/build-campaign.mjs
+
+FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+ENV XDG_DATA_HOME=/data XDG_CONFIG_HOME=/config
+RUN mkdir -p /data/caddy /config/caddy && chown -R 10001:10001 /data /config
+COPY --from=campaign /app/.local/campaign/2027/ /srv/campaign/
+COPY infra/Caddyfile.production infra/Caddyfile.proxy infra/alter.routes /etc/caddy/
+USER 10001:10001
+CMD ["caddy", "run", "--adapter", "caddyfile", "--config", "/etc/caddy/Caddyfile.proxy"]

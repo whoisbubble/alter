@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { BookOpen, CalendarCheck, SquarePen, Images } from "lucide-react";
 import { api, message, type Report as Data } from "@/lib/api";
 import { PlanCheck } from "./PlanCheck";
@@ -13,9 +13,13 @@ import { Sources } from "./Sources";
 export default function Report({
   id,
   edit,
+  orderId,
+  clearOrder,
   share,
 }: {
   id: string;
+  orderId?: string;
+  clearOrder?: () => void;
   edit: (d: Data) => void;
   share: (d: Data) => void;
 }) {
@@ -46,6 +50,13 @@ export default function Report({
       clearTimeout(timer);
     };
   }, [id, run]);
+  const returned = useEffectEvent(() => {
+    document.getElementById("versions")?.scrollIntoView({ block: "start" });
+    if (data?.unlocked) clearOrder?.();
+  });
+  useEffect(() => {
+    if (orderId && data?.status === "ready") returned();
+  }, [orderId, data?.status, data?.unlocked]);
   async function retry() {
     try {
       if (data?.status === "failed")
@@ -160,6 +171,8 @@ export default function Report({
       )}
       <div id="versions">
         <FullReport
+          orderId={orderId}
+          clearOrder={clearOrder}
           id={id}
           data={data}
           onUnlock={() => set({ ...data, unlocked: true })}

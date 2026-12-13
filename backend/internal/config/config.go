@@ -13,6 +13,9 @@ import (
 const ExternalVersion = "deepseek-v1"
 
 type Config struct {
+	Production, Email                  bool
+	Role                               string
+	Payment                            PaymentConfig
 	External                           bool
 	DailyLimit                         int
 	ReportMinor, NewYearMinor          int64
@@ -28,20 +31,28 @@ func Env(key, fallback string) string {
 }
 func Load() (Config, error) {
 	var c Config
-	// No live mode until legal, retention, cost and merchant checks are implemented.
-	if mode := os.Getenv("APP_ENV"); mode != "development" && mode != "test" {
-		return c, errors.New("only development and test modes are available")
+	mode := os.Getenv("APP_ENV")
+	if mode != "production" && mode != "development" && mode != "test" {
+		return c, errors.New("set APP_ENV explicitly")
 	}
-	for _, gate := range []string{"PLATEGA_ENABLED", "TELEGRAM_STARS_ENABLED", "MAX_PAYMENTS_ENABLED", "PRODUCTION_LAUNCH_APPROVED", "VISION_ENABLED", "LIVE_CONTEXT_ENABLED"} {
+	c.Production = mode == "production"
+	if c.Production {
+		if err := c.production(); err != nil {
+			return c, err
+		}
+	} else if Env("PLATEGA_ENABLED", "false") != "false" || Env("PRODUCTION_LAUNCH_APPROVED", "false") != "false" {
+		return c, errors.New("commercial services disabled in this mode")
+	}
+	for _, gate := range []string{"TELEGRAM_STARS_ENABLED", "MAX_PAYMENTS_ENABLED", "VISION_ENABLED", "LIVE_CONTEXT_ENABLED"} {
 		if Env(gate, "false") != "false" {
-			return c, errors.New("live integrations locked")
+			return c, errors.New("unsupported integration")
 		}
 	}
 	provider := Env("AI_PROVIDER", "fixture")
 	live := Env("AI_LIVE_ENABLED", "false")
 	switch {
-	case provider == "fixture" && live == "false":
-	case provider == "deepseek" && live == "true" && os.Getenv("APP_ENV") == "development":
+	case provider == "fixture" && live == "false" && !c.Production:
+	case provider == "deepseek" && live == "true" && mode != "test":
 		if Env("DEEPSEEK_BASE_URL", "https://api.deepseek.com") != "https://api.deepseek.com" || Env("DEEPSEEK_MODEL", "deepseek-flash") != "deepseek-flash" {
 			return c, errors.New("invalid DeepSeek origin or model")
 		}
@@ -70,7 +81,10 @@ func Load() (Config, error) {
 	c.DSN = os.Getenv("DATABASE_URL")
 	c.Origin = Env("PUBLIC_APP_URL", "http://localhost:3000")
 	u, err := url.Parse(c.Origin)
-	if c.DSN == "" || err != nil || u.Scheme != "http" || (u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1") || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+	if c.DSN == "" || err != nil {
+		return c, errors.New("database and origin required")
+	}
+	if !c.Production && (u.Scheme != "http" || (u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1") || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "") {
 		return c, errors.New("local origin and database required")
 	}
 	c.Listen = Env("LISTEN_ADDR", "127.0.0.1:8080")

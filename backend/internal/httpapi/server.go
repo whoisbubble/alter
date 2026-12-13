@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"sync"
 	"time"
 )
@@ -25,13 +26,14 @@ const consentVersion = "local-1"
 
 type obj = map[string]any
 type server struct {
-	mailer   CodeSender
-	emailKey []byte
-	cfg      config.Config
-	pool     *pgxpool.Pool
-	q        *db.Queries
-	mu       sync.Mutex
-	limits   map[string]*rate.Limiter
+	paymentTransport http.RoundTripper
+	mailer           CodeSender
+	emailKey         []byte
+	cfg              config.Config
+	pool             *pgxpool.Pool
+	q                *db.Queries
+	mu               sync.Mutex
+	limits           map[string]*rate.Limiter
 }
 type sessionKey struct{}
 
@@ -78,8 +80,20 @@ func (s *server) allow(key string, burst int) bool {
 	}
 	return l.Allow()
 }
-func token(r *http.Request) []byte {
-	c, e := r.Cookie("alter_session")
+func (s *server) consent() string {
+	if s.cfg.Production {
+		return config.PublicConsent
+	}
+	return consentVersion
+}
+func (s *server) cookieName() string {
+	if s.cfg.Production {
+		return "__Host-alter_session"
+	}
+	return "alter_session"
+}
+func (s *server) token(r *http.Request) []byte {
+	c, e := r.Cookie(s.cookieName())
 	if e != nil {
 		return nil
 	}
@@ -87,13 +101,21 @@ func token(r *http.Request) []byte {
 }
 func (s *server) session(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		user, err := s.q.Session(r.Context(), db.SessionParams{TokenHash: token(r), Version: consentVersion})
+		if s.token(r) == nil {
+			fail(w, 401)
+			return
+		}
+		user, err := s.q.Session(r.Context(), db.SessionParams{TokenHash: s.token(r), Version: s.consent()})
 		if errors.Is(err, pgx.ErrNoRows) {
 			fail(w, 401)
 			return
 		}
 		if err != nil {
 			fail(w, 503)
+			return
+		}
+		if s.cfg.Production && user.Channel != "email" {
+			fail(w, 401)
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), sessionKey{}, user)))
@@ -115,7 +137,15 @@ func (s *server) guard(next http.Handler) http.Handler {
 		w.Header().Set("Cache-Control", "private, no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		r.Body = http.MaxBytesReader(w, r.Body, 16384)
-		if r.Method != "GET" && (r.Header.Get("Origin") != s.cfg.Origin || r.Header.Get("X-Alter") != "1") {
+		if s.cfg.Production {
+			// Only the internal ingress can reach the API. Caddy replaces this
+			// single-valued header, including in the existing proxy topology.
+			if ip, e := netip.ParseAddr(r.Header.Get("X-Alter-Client-IP")); e == nil && ip.Zone() == "" {
+				r.RemoteAddr = net.JoinHostPort(ip.Unmap().String(), "0")
+			}
+		}
+		webhook := s.cfg.Production && s.cfg.Payment.Enabled && r.Method == http.MethodPost && r.URL.Path == "/webhooks/platega" && r.URL.EscapedPath() == r.URL.Path
+		if r.Method != "GET" && !webhook && (r.Header.Get("Origin") != s.cfg.Origin || r.Header.Get("X-Alter") != "1") {
 			fail(w, 403)
 			return
 		}
@@ -125,14 +155,18 @@ func (s *server) guard(next http.Handler) http.Handler {
 		slog.Info("http", "route", chi.RouteContext(r.Context()).RoutePattern(), "status", ww.Status(), "ms", time.Since(start).Milliseconds())
 	})
 }
-func New(c config.Config, p *pgxpool.Pool) http.Handler {
+func New(c config.Config, p *pgxpool.Pool, email ...EmailDelivery) http.Handler {
 	s := &server{cfg: c, pool: p, q: db.New(p), limits: make(map[string]*rate.Limiter)}
+	s.installEmail(email)
 	router := chi.NewRouter()
 	router.Use(s.guard, middleware.Timeout(12*time.Second))
 	router.NotFound(func(w http.ResponseWriter, r *http.Request) { fail(w, 404) })
+	if c.Production && c.Payment.Enabled {
+		router.Post("/webhooks/platega", s.plategaWebhook)
+	}
 	router.Route("/api/v1", func(r chi.Router) {
 		r.Get("/config", func(w http.ResponseWriter, r *http.Request) {
-			data := obj{"offer": c.ReportOffer(time.Now()), "dev": true, "max": c.Max != "", "telegram": c.Telegram != "", "consent": consentVersion}
+			data := obj{"offer": c.ReportOffer(time.Now()), "dev": !c.Production, "email": s.mailer != nil, "platega": c.Production && c.Payment.Enabled, "max": c.Max != "", "telegram": c.Telegram != "", "consent": s.consent()}
 			if c.External {
 				data["externalVersion"] = config.ExternalVersion
 			}
@@ -149,7 +183,9 @@ func New(c config.Config, p *pgxpool.Pool) http.Handler {
 		r.Get("/research/sources", s.sources)
 		r.Post("/auth/email/start", s.emailStart)
 		r.Post("/auth/email/verify", s.emailVerify)
-		r.Post("/auth/{channel}", s.login)
+		if !c.Production {
+			r.Post("/auth/{channel}", s.login)
+		}
 		r.Group(func(r chi.Router) {
 			r.Use(s.session)
 			r.Get("/me", s.account)
@@ -168,7 +204,17 @@ func New(c config.Config, p *pgxpool.Pool) http.Handler {
 				r.Post("/analyses/{id}/card", s.card)
 				r.Get("/analyses/{id}/full", s.full)
 				r.Post("/orders", s.order)
-				r.Post("/orders/{id}/demo-confirm", s.confirm)
+				if !c.Production {
+					r.Post("/orders/{id}/demo-confirm", s.confirm)
+				} else if c.Payment.Enabled {
+					r.Get("/orders/{id}", func(w http.ResponseWriter, r *http.Request) {
+						if r.Header.Get("X-Alter") != "1" {
+							fail(w, 403)
+							return
+						}
+						s.orderStatus(w, r)
+					})
+				}
 			})
 		})
 	})
@@ -226,7 +272,7 @@ func (s *server) createSession(w http.ResponseWriter, r *http.Request, channel, 
 		if e != nil {
 			return e
 		}
-		if _, e = tx.Exec(ctx, "DELETE FROM sessions WHERE token_hash=$1", token(r)); e != nil {
+		if _, e = tx.Exec(ctx, "DELETE FROM sessions WHERE token_hash=$1", s.token(r)); e != nil {
 			return e
 		}
 		_, e = tx.Exec(ctx, "INSERT INTO sessions VALUES($1,$2,$3,$4)", auth.Digest(secret), uid, channel, time.Now().Add(s.cfg.TTL))
@@ -236,18 +282,18 @@ func (s *server) createSession(w http.ResponseWriter, r *http.Request, channel, 
 		fail(w, 500)
 		return
 	}
-	cookie(w, secret, int(s.cfg.TTL.Seconds()))
+	s.cookie(w, secret, int(s.cfg.TTL.Seconds()))
 	send(w, 200, obj{"ok": true})
 }
-func cookie(w http.ResponseWriter, value string, age int) {
-	http.SetCookie(w, &http.Cookie{Name: "alter_session", Value: value, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: age})
+func (s *server) cookie(w http.ResponseWriter, value string, age int) {
+	http.SetCookie(w, &http.Cookie{Name: s.cookieName(), Secure: s.cfg.Production, Value: value, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: age})
 }
 func (s *server) logout(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.pool.Exec(r.Context(), "DELETE FROM sessions WHERE token_hash=$1", token(r)); err != nil {
+	if _, err := s.pool.Exec(r.Context(), "DELETE FROM sessions WHERE token_hash=$1", s.token(r)); err != nil {
 		fail(w, 500)
 		return
 	}
-	cookie(w, "", -1)
+	s.cookie(w, "", -1)
 	send(w, 200, obj{"ok": true})
 }
 func (s *server) account(w http.ResponseWriter, r *http.Request) {
@@ -270,7 +316,7 @@ func (s *server) accept(w http.ResponseWriter, r *http.Request) {
 		Adult, Accepted bool
 		Version         string
 	}
-	if !read(r, &in) || !in.Adult || !in.Accepted || in.Version != consentVersion {
+	if !read(r, &in) || !in.Adult || !in.Accepted || in.Version != s.consent() {
 		fail(w, 400)
 		return
 	}
@@ -291,7 +337,7 @@ func (s *server) delete(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500)
 		return
 	}
-	cookie(w, "", -1)
+	s.cookie(w, "", -1)
 	send(w, 200, obj{"ok": true})
 }
 func (s *server) export(w http.ResponseWriter, r *http.Request) {

@@ -6,10 +6,13 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math/big"
+	"mime"
 	"net"
 	"net/http"
 	"net/mail"
@@ -29,15 +32,49 @@ type CodeSender interface {
 	SendCode(ctx context.Context, address, code string) error
 }
 
+// EmailDelivery is an explicit dependency of New. No mail is sent during startup.
+type EmailDelivery struct {
+	Sender CodeSender
+	Key    []byte
+}
+
+func (s *server) installEmail(email []EmailDelivery) {
+	if !s.cfg.Email || len(email) != 1 || email[0].Sender == nil || len(email[0].Key) < 32 {
+		return
+	}
+	s.mailer = email[0].Sender
+	s.emailKey = append([]byte(nil), email[0].Key...)
+}
+
+func (EmailDelivery) Format(state fmt.State, _ rune) {
+	_, _ = io.WriteString(state, "email delivery (redacted)")
+}
+
 var (
+	dnsLabel       = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
 	codePattern    = regexp.MustCompile(`^[0-9]{8}$`)
 	errEmailConfig = errors.New("email login disabled or incomplete configuration")
 	errDelivery    = errors.New("email delivery failed")
 )
 
+func hostName(name string) bool {
+	if len(name) > 253 || !strings.Contains(name, ".") || net.ParseIP(name) != nil {
+		return false
+	}
+	for _, part := range strings.Split(name, ".") {
+		if !dnsLabel.MatchString(part) {
+			return false
+		}
+	}
+	return true
+}
+
 func mailbox(raw string) (string, bool) {
+	if strings.ContainsAny(raw, "\r\n\x00") {
+		return "", false
+	}
 	raw = strings.TrimSpace(raw)
-	if len(raw) > 254 || strings.ContainsAny(raw, "\r\n\x00") {
+	if len(raw) > 254 {
 		return "", false
 	}
 	addr, err := mail.ParseAddress(raw)
@@ -45,7 +82,7 @@ func mailbox(raw string) (string, bool) {
 		return "", false
 	}
 	local, domain, ok := strings.Cut(raw, "@")
-	if !ok || len(local) > 64 || !strings.Contains(domain, ".") || strings.ContainsAny(domain, "[]@") {
+	if !ok || len(local) > 64 || !hostName(domain) {
 		return "", false
 	}
 	// Only the domain is case-insensitive. Avoid merging two different local parts.
@@ -60,18 +97,23 @@ func (s *server) emailDigest(id uuid.UUID, address, code string) []byte {
 	mac.Write([]byte(code))
 	return mac.Sum(nil)
 }
+
 func (s *server) emailAllowed(w http.ResponseWriter, r *http.Request, kind string, burst int) bool {
 	if s.mailer == nil || len(s.emailKey) < 32 {
 		fail(w, http.StatusServiceUnavailable)
 		return false
 	}
-	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+	ip, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		ip = r.RemoteAddr
+	}
 	if !s.allow("email:"+kind+":"+ip, burst) {
 		fail(w, http.StatusTooManyRequests)
 		return false
 	}
 	return true
 }
+
 func (s *server) emailStart(w http.ResponseWriter, r *http.Request) {
 	if !s.emailAllowed(w, r, "request", 10) {
 		return
@@ -88,7 +130,7 @@ func (s *server) emailStart(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400)
 		return
 	}
-	if !s.allow("mailbox:"+string(s.emailDigest(uuid.Nil, strings.ToLower(address), "")), 3) {
+	if !s.allow("smtp:global", 90) || !s.allow("mailbox:"+string(s.emailDigest(uuid.Nil, strings.ToLower(address), "")), 3) {
 		fail(w, 429)
 		return
 	}
@@ -110,6 +152,8 @@ func (s *server) emailStart(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
 	if err = s.mailer.SendCode(ctx, address, code); err != nil {
+		// Provider replies may contain the recipient. Log only the local request ID.
+		slog.Warn("login email delivery failed", "requestId", w.Header().Get("X-Request-ID"))
 		clean, stop := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Second)
 		defer stop()
 		if _, err = s.pool.Exec(clean, "DELETE FROM auth_challenges WHERE id=$1", id); err != nil {
@@ -176,18 +220,23 @@ type smtpSender struct {
 	host, port, user, password, from string
 }
 
-// SMTPFromEnv validates configuration only. No transport is installed by New.
+func (smtpSender) Format(state fmt.State, _ rune) {
+	_, _ = io.WriteString(state, "smtp sender (redacted)")
+}
+
+// SMTPFromEnv validates configuration without connecting to a provider.
 // Use an independent high-entropy code key, never the SMTP password.
 func SMTPFromEnv() (CodeSender, []byte, error) {
 	key := []byte(os.Getenv("EMAIL_CODE_KEY"))
 	from, ok := mailbox(os.Getenv("SMTP_FROM"))
 	c := smtpSender{host: os.Getenv("SMTP_HOST"), port: os.Getenv("SMTP_PORT"), user: os.Getenv("SMTP_USER"), password: os.Getenv("SMTP_PASSWORD"), from: from}
-	if os.Getenv("SMTP_ENABLED") != "true" || !ok || len(key) < 32 || c.host == "" || strings.ContainsAny(c.host, "/\\:@ \r\n\t") ||
-		c.port != "465" && c.port != "587" || c.user == "" || c.password == "" || strings.ContainsAny(c.user+c.password, "\x00\r\n") {
+	if os.Getenv("SMTP_ENABLED") != "true" || !ok || len(key) < 32 || strings.TrimSpace(string(key)) != string(key) || string(key) == c.password || !hostName(c.host) ||
+		c.port != "465" && c.port != "587" || strings.TrimSpace(c.user) == "" || strings.TrimSpace(c.password) == "" || strings.ContainsAny(c.user+c.password, "\x00\r\n") {
 		return nil, nil, errEmailConfig
 	}
 	return c, key, nil
 }
+
 func (s smtpSender) SendCode(ctx context.Context, address, code string) error {
 	to, ok := mailbox(address)
 	if !ok || !codePattern.MatchString(code) {
@@ -195,36 +244,48 @@ func (s smtpSender) SendCode(ctx context.Context, address, code string) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	target := net.JoinHostPort(s.host, s.port)
-	secure := &tls.Config{ServerName: s.host, MinVersion: tls.VersionTLS12}
-	var conn net.Conn
-	var err error
-	if s.port == "465" {
-		d := tls.Dialer{Config: secure}
-		conn, err = d.DialContext(ctx, "tcp", target)
-	} else if s.port == "587" {
-		var d net.Dialer
-		conn, err = d.DialContext(ctx, "tcp", target)
-	} else {
+	if s.port != "465" && s.port != "587" {
 		return errEmailConfig
 	}
+	target := net.JoinHostPort(s.host, s.port)
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, "tcp", target)
 	if err != nil {
 		return errDelivery
 	}
 	defer conn.Close()
-	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	return s.deliver(ctx, conn, &tls.Config{ServerName: s.host, MinVersion: tls.VersionTLS12}, to, code)
+}
+
+// Do not issue AUTH or an envelope command until the certificate is verified.
+func (s smtpSender) deliver(ctx context.Context, socket net.Conn, secure *tls.Config, to, code string) error {
+	conn := socket
+	stop := context.AfterFunc(ctx, func() { socket.Close() })
 	defer stop()
 	deadline, _ := ctx.Deadline()
 	if conn.SetDeadline(deadline) != nil {
 		return errDelivery
+	}
+	if s.port == "465" {
+		secureConn := tls.Client(conn, secure)
+		if err := secureConn.HandshakeContext(ctx); err != nil {
+			return errDelivery
+		}
+		conn = secureConn
 	}
 	c, err := smtp.NewClient(conn, s.host)
 	if err != nil {
 		return errDelivery
 	}
 	defer c.Close()
-	if s.port == "587" && c.StartTLS(secure) != nil {
+	_, domain, _ := strings.Cut(s.from, "@")
+	if c.Hello(domain) != nil {
 		return errDelivery
+	}
+	if s.port == "587" {
+		if advertised, _ := c.Extension("STARTTLS"); !advertised || c.StartTLS(secure) != nil {
+			return errDelivery
+		}
 	}
 	state, encrypted := c.TLSConnectionState()
 	if !encrypted || len(state.VerifiedChains) == 0 {
@@ -237,7 +298,15 @@ func (s smtpSender) SendCode(ctx context.Context, address, code string) error {
 	if err != nil {
 		return errDelivery
 	}
-	msg := "From: " + s.from + "\r\nTo: " + to + "\r\nSubject: ALTER\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\nКод входа в ALTER — " + code + ". Действует 10 минут. Никому его не сообщайте. Если вы не запрашивали код, проигнорируйте это письмо.\r\n"
+	message := code + " — ваш код для входа в ALTER.\r\n\r\nОн действует 10 минут. Никому его не сообщайте.\r\nЕсли вы не пытались войти на bostoncrew.ru, просто удалите это письмо.\r\n"
+	encoded := base64.StdEncoding.EncodeToString([]byte(message))
+	subject := mime.BEncoding.Encode("utf-8", "Код для входа в ALTER")
+	msg := "From: ALTER <" + s.from + ">\r\nTo: " + to + "\r\nDate: " + time.Now().UTC().Format(time.RFC1123Z) + "\r\nMessage-ID: <" + uuid.NewString() + "@" + domain + ">\r\nSubject: " + subject + "\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+	for len(encoded) > 76 {
+		msg += encoded[:76] + "\r\n"
+		encoded = encoded[76:]
+	}
+	msg += encoded + "\r\n"
 	if _, err = io.WriteString(writer, msg); err != nil {
 		return errDelivery
 	}

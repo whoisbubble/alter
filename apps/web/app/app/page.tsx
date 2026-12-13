@@ -23,6 +23,7 @@ import {
 } from "@/lib/api";
 import { platform } from "@/lib/platform";
 import { Brand } from "@/components/Brand";
+import EmailLogin from "@/components/EmailLogin";
 import QuickStart from "@/components/QuickStart";
 import Onboarding from "@/components/Onboarding";
 import Report from "@/components/Report";
@@ -31,6 +32,7 @@ const Appearance = dynamic(() =>
 );
 const Card = dynamic(() => import("@/components/Card"));
 type View =
+  | "paymentLogin"
   | "loading"
   | "login"
   | "form"
@@ -46,6 +48,10 @@ export default function App() {
     [err, warn] = useState(""),
     [busy, lock] = useState(false),
     [remove, confirm] = useState(false);
+  const [cfg, configure] = useState<Config>();
+  const [loginDialog, dialog] = useState(false);
+  const verify = useRef<((verified: boolean) => void) | null>(null);
+  const [orderId, setOrderId] = useState("");
   const [canSend, allowExternal] = useState(false);
   const [archive, readArchive] = useState("");
   const [source, cardData] = useState<Data>();
@@ -58,12 +64,59 @@ export default function App() {
     confirm(false);
     window.scrollTo({ top: 0, behavior: "instant" });
   }
-  async function open() {
+  function authenticate() {
+    return new Promise<boolean>((resolve) => {
+      verify.current = resolve;
+      dialog(true);
+    });
+  }
+  async function completeLogin(ok: boolean) {
+    dialog(false);
+    const resolve = verify.current;
+    verify.current = null;
+    if (resolve) {
+      resolve(ok);
+      return;
+    }
+    if (ok)
+      await act(async () =>
+        open(
+          !orderId && new URLSearchParams(location.search).get("start") === "1",
+        ),
+      );
+  }
+  function cleanStart() {
+    if (new URLSearchParams(location.search).has("start"))
+      window.history.replaceState(window.history.state, "", "/app");
+  }
+  async function open(fresh = false, payment = orderId) {
     const u = await api<Account>("/me");
     user(u);
+    if (!fresh) cleanStart();
+    if (payment && (!u.consent || !u.analysis)) {
+      show("paymentLogin");
+      return;
+    }
     if (!u.consent) {
       show("login");
       return;
+    }
+    if (fresh) {
+      restore(u.analysis ? null : await api<Draft | null>("/onboarding/draft"));
+      show("login");
+      return;
+    }
+    if (payment && u.analysis) {
+      try {
+        const receipt = await api<{ analysisId: string }>("/orders/" + payment);
+        readArchive(
+          receipt.analysisId === u.analysis ? "" : receipt.analysisId,
+        );
+      } catch (e) {
+        if (!(e instanceof ApiError) || e.status !== 404) throw e;
+        show("paymentLogin");
+        return;
+      }
     }
     if (u.analysis) {
       show("report");
@@ -77,18 +130,27 @@ export default function App() {
     try {
       const c = await api<Config>("/config");
 
+      configure(c);
+      const query = new URLSearchParams(location.search);
+      const fresh = query.get("start") === "1";
+      const requested = query.get("order") ?? "";
+      const returned =
+        !!c.platega &&
+        /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(requested);
+      if (returned) setOrderId(requested);
       allowExternal(c.externalVersion === "deepseek-v1");
       host.current = await platform(c);
       try {
-        await open();
+        await open(!returned && fresh, returned ? requested : "");
       } catch (e) {
         if (!(e instanceof ApiError) || e.status !== 401) throw e;
         if (host.current.channel === "web") {
-          show("login");
+          show(returned ? "paymentLogin" : "login");
+          if (returned && c.email) dialog(true);
           return;
         }
         await host.current.login();
-        await open();
+        await open(!returned && fresh, returned ? requested : "");
       }
     } catch (e) {
       show("error");
@@ -118,6 +180,10 @@ export default function App() {
       lock(false);
     }
   }
+  function clearOrder() {
+    setOrderId("");
+    window.history.replaceState(window.history.state, "", "/app");
+  }
   function fromReport(d: Data, next: View) {
     if (next === "card") cardData(d);
     restore({ profile: d.profile, step: next === "form" ? 6 : 0 });
@@ -134,7 +200,31 @@ export default function App() {
     <main className="shell">
       <header className="wrap top">
         <Brand />
+        {view === "login" && cfg?.email && !account && (
+          <button className="login" onClick={() => dialog(true)}>
+            Войти по почте
+          </button>
+        )}
+        {(view === "login" || view === "form") &&
+          account &&
+          cfg?.email &&
+          !account.analysis && (
+            <button className="login" onClick={() => show("profile")}>
+              Профиль
+            </button>
+          )}
+        {view === "login" && account?.analysis && (
+          <button className="login" onClick={() => act(() => open())}>
+            Мой разбор
+          </button>
+        )}
       </header>
+      {loginDialog && (
+        <EmailLogin
+          onVerified={() => completeLogin(true)}
+          onCancel={() => void completeLogin(false)}
+        />
+      )}
       {err && (
         <div className="error" role="alert">
           {err}{" "}
@@ -142,6 +232,33 @@ export default function App() {
             Повторить
           </button>
         </div>
+      )}
+      {view === "paymentLogin" && (
+        <section className="panel stack">
+          <h1>Вернуться к заказу</h1>
+          <p>
+            {account ? "В этом профиле заказ не найден. " : ""}Войдите с почтой,
+            которую указали перед оплатой.
+          </p>
+          <button className="primary" onClick={() => dialog(true)}>
+            {account ? "Сменить почту" : "Войти по почте"}
+          </button>
+          <a
+            className="link"
+            href="/legal/contacts"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Написать в поддержку
+          </a>
+          <button
+            type="button"
+            className="link"
+            onClick={() => location.replace("/app")}
+          >
+            Закрыть заказ
+          </button>
+        </section>
       )}
       {view === "loading" && (
         <div role="status" className="panel">
@@ -151,17 +268,32 @@ export default function App() {
       {view === "login" && (
         <QuickStart
           canSend={canSend}
-          resume={open}
+          authenticate={authenticate}
+          signedIn={user}
+          commercial={!!cfg?.email}
+          previous={account?.analysis}
+          existingDraft={!!draft}
+          resume={() => open()}
+          review={(u, d) => {
+            user(u);
+            restore(d);
+            cleanStart();
+            show("form");
+          }}
           consent={account?.consent}
         />
       )}
       {view === "form" && (
         <Onboarding
+          commercial={!!cfg?.email}
           canSend={canSend}
           draft={draft}
           previousId={account?.analysis}
           exit={() => (account?.analysis ? show("report") : router.push("/"))}
           onDone={(id) => {
+            if (orderId) clearOrder();
+            readArchive("");
+            cleanStart();
             if (account) user({ ...account, analysis: id });
             show("report");
           }}
@@ -171,6 +303,8 @@ export default function App() {
         <Report
           key={archive || account.analysis}
           id={archive || account.analysis}
+          orderId={orderId}
+          clearOrder={clearOrder}
           edit={(d) => fromReport(d, "form")}
           share={(d) => fromReport(d, "card")}
         />
@@ -188,6 +322,11 @@ export default function App() {
       {view === "profile" && (
         <div className="panel stack">
           <h1>Профиль</h1>
+          {!account?.analysis && (
+            <button className="link" onClick={() => act(() => open())}>
+              Вернуться к анкете
+            </button>
+          )}
           <details>
             <summary>
               <span>Подобрать оформление по фото</span>
@@ -237,15 +376,22 @@ export default function App() {
             <LogOut size={18} aria-hidden />
             Выйти из профиля
           </button>
-          <small>
-            После выхода доступ к гостевому профилю пропадёт. Если хотите
-            стереть ответы, сначала удалите профиль.
-          </small>
+          {account?.channel === "email" ? (
+            <small>
+              Чтобы вернуться к своим отчётам, войдите с той же почтой.
+            </small>
+          ) : (
+            <small>
+              После выхода доступ к гостевому профилю пропадёт. Если хотите
+              стереть ответы, сначала удалите профиль.
+            </small>
+          )}
           {remove ? (
             <>
               <p>
                 Анкета, результат и сессия будут удалены без возможности
-                восстановления.
+                восстановления. Доступ к оплаченным отчётам пропадёт. Если
+                платёж ещё обрабатывается, дождитесь результата.
               </p>
               <button className="link danger" onClick={() => logout(true)}>
                 Подтвердить удаление
@@ -287,6 +433,7 @@ export default function App() {
               key={v}
               aria-pressed={v === view}
               onClick={() => {
+                if (orderId) clearOrder();
                 readArchive("");
                 if (v === "profile") {
                   void act(async () => {

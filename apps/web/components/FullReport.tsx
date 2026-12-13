@@ -1,6 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
 import { ArrowRight, Check, LockKeyholeOpen } from "lucide-react";
+import Checkout from "./Checkout";
+import CalendarPlan from "./CalendarPlan";
+import { milestones } from "@/lib/calendar";
 import CompareTime, { duration } from "./CompareTime";
 import { Price, rub } from "./Price";
 import s from "./Offer.module.css";
@@ -19,10 +22,14 @@ type Order = { id: string; amount: number; demo: boolean };
 export default function FullReport({
   id,
   data,
+  orderId,
+  clearOrder,
   share,
   onUnlock,
 }: {
   id: string;
+  orderId?: string;
+  clearOrder?: () => void;
   data: Report;
   share: () => void;
   onUnlock: () => void;
@@ -119,11 +126,12 @@ export default function FullReport({
         {full.steps.map((text, i) => (
           <details key={i} open={i === 0}>
             <summary>
-              <span>Первые {[7, 30, 90][i]} дней</span>
+              <span>Первые {milestones[i]} дней</span>
             </summary>
             <p>{text}</p>
           </details>
         ))}
+        <CalendarPlan steps={full.steps} />
       </section>
     );
   if (data.unlocked) {
@@ -172,6 +180,17 @@ export default function FullReport({
               ? "Столько наберётся за год в вашем ритме. Посчитайте, как изменится план, если пропустить несколько недель."
               : "Сравните, как может пройти год, если оставить всё как есть, заниматься понемногу или взяться за проект."}
           </p>
+          {data.result?.year && (
+            <div className={s.goal}>
+              <small>Ваша цель</small>
+              <strong>{data.profile.goal}</strong>
+              {minutes > 0 && (
+                <span>
+                  За первые 13 недель — {duration(minutes * 13)} в вашем ритме.
+                </span>
+              )}
+            </div>
+          )}
           <div className={s.preview}>
             <svg
               viewBox="0 0 124 100"
@@ -216,8 +235,9 @@ export default function FullReport({
             </div>
           </div>
           <p>
-            Сравните, что может помешать в каждом сценарии. Получите план на 7,
-            30 и 90 дней и ещё три стиля карточек.
+            Сравните три варианта и узнайте, что может помешать в каждом.
+            Сохраните план на 7, 30 и 90 дней в календарь. Для карточек
+            откроются ещё три стиля.
           </p>
         </>
       )}
@@ -227,7 +247,16 @@ export default function FullReport({
           Разовый доступ без подписки.
         </p>
       )}
-      {data.demoCheckout ? (
+      {data.plategaCheckout ? (
+        <Checkout
+          analysis={id}
+          offer={offer}
+          current={data.current}
+          pending={orderId || data.plategaOrderId}
+          clearOrder={clearOrder}
+          onUnlock={onUnlock}
+        />
+      ) : data.demoCheckout ? (
         <>
           {!order ? (
             <Price offer={offer} />
@@ -279,7 +308,9 @@ export default function FullReport({
           )}
         </>
       ) : (
-        <small>Здесь пока нельзя купить отчёт.</small>
+        <small>
+          Купить разбор можно из текущей версии в разделе «Мой путь».
+        </small>
       )}
     </section>
   );
