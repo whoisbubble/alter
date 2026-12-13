@@ -1,0 +1,231 @@
+[
+  {
+    "id": "goals",
+    "title": "Unique effects of setting goals on behavior change: Systematic review and meta-analysis.",
+    "year": 2017,
+    "doi": "10.1037/ccp0000260",
+    "tags": [
+      "goal",
+      "create",
+      "work"
+    ],
+    "summary": "Постановка цели в среднем давала небольшой положительный эффект на поведение.",
+    "limitation": "Эффект зависел от задачи и условий.",
+    "version": 1,
+    "license": "metadata-summary",
+    "status": "verified",
+    "verified": "2026-12-12"
+  },
+  {
+    "id": "future",
+    "title": "Future self-continuity: how conceptions of the future self transform intertemporal choice.",
+    "year": 2011,
+    "doi": "10.1111/j.1749-6632.2011.06201.x",
+    "tags": [
+      "dream"
+    ],
+    "summary": "Связь с будущим образом себя изучали в контексте выбора между сегодняшней и отложенной пользой.",
+    "limitation": "Обзор не позволяет предсказать выбор человека.",
+    "version": 1,
+    "license": "metadata-summary",
+    "status": "verified",
+    "verified": "2026-12-12"
+  },
+  {
+    "id": "activity",
+    "title": "The Effectiveness of Planning Interventions for Improving Physical Activity in the General Population: A Systematic Review and Meta-Analysis of Randomized Controlled Trials.",
+    "year": 2022,
+    "doi": "10.3390/ijerph19127337",
+    "tags": [
+      "motion"
+    ],
+    "summary": "Планирование помогало участникам исследований физической активности чаще двигаться.",
+    "limitation": "Методы поддержки участников различались.",
+    "version": 1,
+    "license": "metadata-summary",
+    "status": "verified",
+    "verified": "2026-12-12"
+  },
+  {
+    "id": "spacing",
+    "title": "The Distributed Practice Effect on Classroom Learning: A Meta-Analytic Review of Applied Research.",
+    "year": 2025,
+    "doi": "10.3390/bs15060771",
+    "tags": [
+      "learning"
+    ],
+    "summary": "В учебных группах распределённая практика в среднем превосходила занятия в один приём.",
+    "limitation": "Исследования касались учебных программ.",
+    "version": 1,
+    "license": "metadata-summary",
+    "status": "verified",
+    "verified": "2026-12-12"
+  },
+  {
+    "id": "adjustment",
+    "title": "A meta-analytic review and conceptual model of the antecedents and outcomes of goal adjustment in response to striving difficulties.",
+    "year": 2025,
+    "doi": "10.1038/s41562-025-02312-4",
+    "tags": [
+      "adjust"
+    ],
+    "summary": "Отказ от цели, выбор новой и гибкость связаны с разными результатами.",
+    "limitation": "Связь не устанавливает причину.",
+    "version": 2,
+    "license": "metadata-summary",
+    "status": "verified",
+    "verified": "2026-12-12"
+  },
+  {
+    "id": "intent",
+    "title": "Implementation intention and action planning interventions in health contexts: state of the research and proposals for the way forward.",
+    "year": 2013,
+    "doi": "10.1111/aphw.12017",
+    "tags": [
+      "motion"
+    ],
+    "summary": "В обзоре рассмотрены планы действий с заранее выбранным сигналом.",
+    "limitation": "Работа посвящена поведению в сфере здоровья.",
+    "version": 2,
+    "license": "metadata-summary",
+    "status": "verified",
+    "verified": "2026-12-12"
+  },
+  {
+    "id": "monitor",
+    "title": "Does monitoring goal progress promote goal attainment? A meta-analysis of the experimental evidence.",
+    "year": 2016,
+    "doi": "10.1037/bul0000025",
+    "tags": [
+      "goal"
+    ],
+    "summary": "В экспериментах отслеживание продвижения помогало достигать целей. Запись результата была одним из полезных приёмов.",
+    "limitation": "Эффекты групповые, требуемая частота записей индивидуальна.",
+    "version": 1,
+    "license": "metadata-summary",
+    "status": "verified",
+    "verified": "2026-12-12"
+  },
+  {
+    "id": "habit",
+    "title": "Time to Form a Habit: A Systematic Review and Meta-Analysis of Health Behaviour Habit Formation and Its Determinants.",
+    "year": 2024,
+    "doi": "10.3390/healthcare12232488",
+    "tags": [
+      "motion"
+    ],
+    "summary": "Срок формирования привычки заметно различался у разных участников.",
+    "limitation": "Оценивали привычки, связанные со здоровьем.",
+    "version": 1,
+    "license": "metadata-summary",
+    "status": "verified",
+    "verified": "2026-12-12"
+  },
+  {
+    "id": "pauses",
+    "title": "\"Give me a break!\" A systematic review and meta-analysis on the efficacy of micro-breaks for increasing well-being and performance.",
+    "year": 2022,
+    "doi": "10.1371/journal.pone.0272460",
+    "tags": [
+      "rest"
+    ],
+    "summary": "Короткие перерывы помогали уменьшить усталость в изученных задачах.",
+    "limitation": "Общего роста производительности не установлено.",
+    "version": 1,
+    "license": "metadata-summary",
+    "status": "verified",
+    "verified": "2026-12-12"
+  },
+  {
+    "id": "plan",
+    "title": "A Meta-Analysis of the Effects of Mental Contrasting With Implementation Intentions on Goal Attainment.",
+    "year": 2021,
+    "doi": "10.3389/fpsyg.2021.565202",
+    "tags": [
+      "barrier"
+    ],
+    "summary": "Участники сопоставляли желаемое с препятствием и планировали реакцию на него. В среднем это помогало приблизиться к цели.",
+    "limitation": "Возможна систематическая ошибка публикации.",
+    "version": 1,
+    "license": "metadata-summary",
+    "status": "verified",
+    "verified": "2026-12-12"
+  },
+  {
+    "id": "quiz",
+    "title": "Testing (quizzing) boosts classroom learning: A systematic and meta-analytic review.",
+    "year": 2021,
+    "doi": "10.1037/bul0000309",
+    "tags": [
+      "learning"
+    ],
+    "summary": "Учебные тесты помогали запоминать материал.",
+    "limitation": "Результат зависел от формата и повторений.",
+    "version": 1,
+    "license": "metadata-summary",
+    "status": "verified",
+    "verified": "2026-12-12"
+  },
+  {
+    "id": "time",
+    "title": "Does time management work? A meta-analysis.",
+    "year": 2021,
+    "doi": "10.1371/journal.pone.0245066",
+    "tags": [
+      "work"
+    ],
+    "summary": "Организация времени связана с благополучием и результатами работы.",
+    "limitation": "Корреляция не доказывает причинный эффект.",
+    "version": 1,
+    "license": "metadata-summary",
+    "status": "verified",
+    "verified": "2026-12-12"
+  },
+  {
+    "id": "holiday",
+    "title": "Implementation intentions and effective goal pursuit.",
+    "year": 1997,
+    "doi": "10.1037/0022-3514.73.1.186",
+    "tags": [
+      "goal",
+      "planning"
+    ],
+    "summary": "Студенты, которых попросили заранее выбрать время и место для рассказа о сочельнике, чаще писали его в отведённые два дня.",
+    "limitation": "Дату написания указали сами участники. Сравнить удалось работы только 36 из 86 студентов.",
+    "version": 1,
+    "license": "metadata-summary",
+    "status": "verified",
+    "verified": "2026-12-13"
+  },
+  {
+    "id": "course",
+    "title": "Planning prompts increase and forecast course completion in massive open online courses",
+    "year": 2017,
+    "doi": "10.1145/3027385.3027416",
+    "tags": [
+      "learning",
+      "planning"
+    ],
+    "summary": "На трёх онлайн-курсах HarvardX слушатели чаще набирали проходной балл, если в начале курса им предлагали записать план занятий.",
+    "limitation": "В анализ вошли 2 053 человека из 60 778 записавшихся. В более крупном исследовании рост доли завершивших курс не подтвердился.",
+    "version": 1,
+    "license": "metadata-summary",
+    "status": "verified",
+    "verified": "2026-12-13"
+  },
+  {
+    "id": "resolutions",
+    "title": "A large-scale experiment on New Year’s resolutions: Approach-oriented goals are more successful than avoidance-oriented goals",
+    "year": 2020,
+    "doi": "10.1371/journal.pone.0234097",
+    "tags": [
+      "resolutions"
+    ],
+    "summary": "У 4% из 1 062 участников первая новогодняя цель касалась работы или учёбы, у 2% — друзей или семьи, у 1% — хобби.",
+    "limitation": "Участники сами записались в исследование через интернет. Доли округлены и показывают, как часто встречалась тема. По ним нельзя судить о шансах достичь цели.",
+    "version": 1,
+    "license": "metadata-summary",
+    "status": "verified",
+    "verified": "2026-12-13"
+  }
+]

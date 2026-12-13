@@ -1,0 +1,1524 @@
+openapi: 3.1.1
+info:
+  title: ALTER by bostoncrew
+  version: 0.5.0
+  description: Контракт локального стенда. Используйте вымышленные данные. Go ограничивает тело запроса 16 384
+    байтами. Для изменяющих запросов нужны Origin и X-Alter. Клиент хранит сессию в HttpOnly cookie. Приватные
+    данные доступны только владельцу. Маршрут /card обслуживается Next.js на том же origin. Внешние платежи и передача
+    анкет в ИИ отключены.
+servers:
+  - {url: /, description: 'Тот же origin, что у веб-приложения.'}
+security:
+  - Session: []
+tags:
+  - {name: Сервис}
+  - {name: Источники}
+  - {name: Вход}
+  - {name: Профиль}
+  - {name: Анкета}
+  - {name: Анализ}
+  - {name: Демозаказы}
+  - {name: Карточки}
+paths:
+  /api/v1/healthz:
+    get:
+      tags: [Сервис]
+      operationId: health
+      summary: Проверить процесс API
+      security: []
+      responses:
+        '200':
+          description: Обработчик отвечает.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Ok'}
+  /api/v1/readyz:
+    get:
+      tags: [Сервис]
+      operationId: ready
+      summary: Проверить подключение к PostgreSQL
+      security: []
+      responses:
+        '200':
+          description: База отвечает на ping.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Ok'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/config:
+    get:
+      tags: [Сервис]
+      operationId: getConfig
+      summary: Получить публичные флаги и версию согласия
+      security: []
+      responses:
+        '200':
+          description: Конфигурация локального стенда.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Config'}
+  /api/v1/research/sources:
+    get:
+      tags: [Источники]
+      operationId: listSources
+      summary: Получить библиотеку публикаций
+      description: Выбираются записи со статусом verified, датой проверки и разрешённой пометкой metadata-summary.
+        Сортировка по убыванию года, затем по ID.
+      security: []
+      responses:
+        '200':
+          description: Доступные источники без приватных анкет.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Source'}
+        '500': {$ref: '#/components/responses/Failed'}
+  /api/v1/auth/dev:
+    post:
+      tags: [Вход]
+      operationId: loginDev
+      summary: Создать локальный демопрофиль
+      description: Передайте пустой объект JSON. Каждый вход создаёт новую личность.
+      security: []
+      parameters:
+        - {$ref: '#/components/parameters/Origin'}
+        - {$ref: '#/components/parameters/Alter'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties: {}
+      responses:
+        '200':
+          description: Локальная сессия открыта.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+            Set-Cookie: {$ref: '#/components/headers/SessionCookie'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Ok'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/Limited'}
+        '500': {$ref: '#/components/responses/Failed'}
+  /api/v1/auth/max:
+    post:
+      tags: [Вход]
+      operationId: loginMax
+      summary: Проверить данные MAX
+      description: Сервер принимает initData либо фрагмент с WebAppData. Без настроенного токена проверка отклоняется.
+      security: []
+      parameters:
+        - {$ref: '#/components/parameters/Origin'}
+        - {$ref: '#/components/parameters/Alter'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MessengerLaunch'}
+      responses:
+        '200':
+          description: Сессия MAX открыта.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+            Set-Cookie: {$ref: '#/components/headers/SessionCookie'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Ok'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/Limited'}
+        '500': {$ref: '#/components/responses/Failed'}
+  /api/v1/auth/telegram:
+    post:
+      tags: [Вход]
+      operationId: loginTelegram
+      summary: Проверить данные Telegram
+      description: Передайте исходное initData. Без настроенного токена проверка отклоняется.
+      security: []
+      parameters:
+        - {$ref: '#/components/parameters/Origin'}
+        - {$ref: '#/components/parameters/Alter'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MessengerLaunch'}
+      responses:
+        '200':
+          description: Сессия Telegram открыта.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+            Set-Cookie: {$ref: '#/components/headers/SessionCookie'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Ok'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/Limited'}
+        '500': {$ref: '#/components/responses/Failed'}
+  /api/v1/auth/email/start:
+    post:
+      tags: [Вход]
+      operationId: startEmailLogin
+      summary: Запросить одноразовый код
+      description: В стандартной локальной сборке SMTP не подключён, ответ 503. В тесте с внедрённым отправителем
+        запрос действует десять минут. Ответ 202 не подтверждает доставку.
+      security: []
+      parameters:
+        - {$ref: '#/components/parameters/Origin'}
+        - {$ref: '#/components/parameters/Alter'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EmailStart'}
+      responses:
+        '202':
+          description: Запрос принят без раскрытия наличия аккаунта.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Challenge'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/Limited'}
+        '500': {$ref: '#/components/responses/Failed'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/auth/email/verify:
+    post:
+      tags: [Вход]
+      operationId: verifyEmailLogin
+      summary: Подтвердить код из письма
+      description: В стандартной сборке ответ 503. При подключённом отправителе доступно пять попыток. Использованный
+        код аннулируется.
+      security: []
+      parameters:
+        - {$ref: '#/components/parameters/Origin'}
+        - {$ref: '#/components/parameters/Alter'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EmailVerification'}
+      responses:
+        '200':
+          description: Одноразовый код погашен, сессия открыта.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+            Set-Cookie: {$ref: '#/components/headers/SessionCookie'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Ok'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/Limited'}
+        '500': {$ref: '#/components/responses/Failed'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/auth/logout:
+    post:
+      tags: [Вход]
+      operationId: logout
+      summary: Завершить текущую сессию
+      parameters:
+        - {$ref: '#/components/parameters/Origin'}
+        - {$ref: '#/components/parameters/Alter'}
+      responses:
+        '200':
+          description: Сессия отозвана, cookie очищена.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+            Set-Cookie: {$ref: '#/components/headers/SessionCookie'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Ok'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '500': {$ref: '#/components/responses/Failed'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/me:
+    get:
+      tags: [Профиль]
+      operationId: getAccount
+      summary: Узнать канал, статус согласия, ID текущего анализа и список купленных демоотчётов
+      responses:
+        '200':
+          description: Состояние учётной записи.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Account'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '500': {$ref: '#/components/responses/Failed'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    delete:
+      tags: [Профиль]
+      operationId: deleteAccount
+      summary: Удалить локальный профиль и связанные записи
+      description: Потребуется явное подтверждение. Каскадно удаляются сессии, согласия, черновик, все версии анализа, задания
+        и демонстрационные заказы.
+      parameters:
+        - {$ref: '#/components/parameters/Origin'}
+        - {$ref: '#/components/parameters/Alter'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DeleteAccount'}
+      responses:
+        '200':
+          description: Учётная запись удалена.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+            Set-Cookie: {$ref: '#/components/headers/SessionCookie'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Ok'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '500': {$ref: '#/components/responses/Failed'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/me/consents:
+    post:
+      tags: [Профиль]
+      operationId: acceptConsent
+      summary: Подтвердить возраст и согласие
+      description: Оба значения должны быть истинными. Версию берите из /api/v1/config. Повторное принятие той
+        же версии идемпотентно.
+      parameters:
+        - {$ref: '#/components/parameters/Origin'}
+        - {$ref: '#/components/parameters/Alter'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Consent'}
+      responses:
+        '200':
+          description: Согласие зарегистрировано.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Ok'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '500': {$ref: '#/components/responses/Failed'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/me/export:
+    post:
+      tags: [Профиль]
+      operationId: exportAccount
+      summary: Выгрузить свои данные
+      description: В analyses входят все сохранённые версии. Имена полей записей совпадают с колонками PostgreSQL.
+        Отсутствующие черновик, заказы, права и согласия могут быть null. Сессионные токены не экспортируются.
+      parameters:
+        - {$ref: '#/components/parameters/Origin'}
+        - {$ref: '#/components/parameters/Alter'}
+      responses:
+        '200':
+          description: Снимок собственных данных JSON.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Export'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '429': {$ref: '#/components/responses/Limited'}
+        '500': {$ref: '#/components/responses/Failed'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/onboarding/structure:
+    post:
+      tags: [Анкета]
+      operationId: suggestProfile
+      summary: Выделить ответы из рассказа после согласия
+      description: Разбор по правилам без записи исходного рассказа. Профиль может содержать фрагменты рассказа. Сохранение черновика и запуск анализа требуют отдельных запросов.
+      parameters:
+        - {$ref: '#/components/parameters/Origin'}
+        - {$ref: '#/components/parameters/Alter'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [text]
+              properties:
+                text: {type: string, minLength: 3, maxLength: 900}
+            example: {text: 'Работаю в продажах. Хочу перейти в аналитику.'}
+      responses:
+        '200':
+          description: Предложенная структура и вопрос, если нужно уточнить цель.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [profile, question]
+                additionalProperties: false
+                properties:
+                  profile: {$ref: '#/components/schemas/Profile'}
+                  question: {type: string}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422':
+          description: Ограничение по возрасту или сообщение о непосредственной опасности.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '429': {$ref: '#/components/responses/Limited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/onboarding/draft:
+    get:
+      tags: [Анкета]
+      operationId: getDraft
+      summary: Открыть черновик после согласия
+      description: Черновик доступен 30 дней с последнего сохранения.
+      responses:
+        '200':
+          description: Сохранённые ответы либо null.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - {$ref: '#/components/schemas/Draft'}
+                  - {type: 'null'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '500': {$ref: '#/components/responses/Failed'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    put:
+      tags: [Анкета]
+      operationId: saveDraft
+      summary: Заменить черновик после согласия
+      description: Нумерация шагов начинается с нуля.
+      parameters:
+        - {$ref: '#/components/parameters/Origin'}
+        - {$ref: '#/components/parameters/Alter'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Draft'}
+      responses:
+        '200':
+          description: Черновик сохранён.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Saved'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '500': {$ref: '#/components/responses/Failed'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/analyses:
+    post:
+      tags: [Анализ]
+      operationId: submitAnalysis
+      summary: Поставить анализ в очередь
+      description: >-
+        Нужны подтверждение совершеннолетия и согласие через POST /api/v1/me/consents.
+        Для быстрого старта в profile достаточно указать priorities и goal.
+        Для исправления анкеты передайте correct=true, previousId текущей версии из GET /api/v1/me и новый
+        Idempotency-Key. Изменять ответы можно после ready или failed. Сервер создаёт анализ с новым ID и
+        сохраняет предыдущую версию. Без изменения ответов текущий ID сохраняется.
+        Ключ уникален в пределах пользователя. Повтор с исходным ключом и прежними ответами возвращает ID
+        исходной версии. Другой профиль с тем же ключом или правка устаревшей версии дают 409.
+      parameters:
+        - {$ref: '#/components/parameters/Origin'}
+        - {$ref: '#/components/parameters/Alter'}
+        - {$ref: '#/components/parameters/Key'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SubmitAnalysis'}
+      responses:
+        '202':
+          description: Продолжите опрос GET /api/v1/analyses/{id}.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AcceptedAnalysis'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/Limited'}
+        '500': {$ref: '#/components/responses/Failed'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/analyses/{id}:
+    get:
+      tags: [Анализ]
+      operationId: getAnalysis
+      summary: Проверить состояние и прочитать бесплатный результат
+      description: Поле current отличает текущую версию от предыдущих. До завершения result равен null.
+        В готовом результате могут быть portrait и year. Сервер формирует их при чтении по сохранённой анкете
+        и плану этой версии. При safety=true или необходимости уточнить цель оба поля отсутствуют.
+        Цена указана в копейках. Право на расширенный отчёт проверяется отдельно для запрошенной версии.
+      parameters:
+        - {$ref: '#/components/parameters/AnalysisId'}
+      responses:
+        '200':
+          description: Анкета, стадия и результат запрошенной версии.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Analysis'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '500': {$ref: '#/components/responses/Failed'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/analyses/{id}/retry:
+    post:
+      tags: [Анализ]
+      operationId: retryAnalysis
+      summary: Вернуть ошибочный анализ в очередь
+      description: Только для текущей версии в состоянии failed. Повтор не создаёт новый заказ.
+      parameters:
+        - {$ref: '#/components/parameters/AnalysisId'}
+        - {$ref: '#/components/parameters/Origin'}
+        - {$ref: '#/components/parameters/Alter'}
+      responses:
+        '202':
+          description: Задание повторно поставлено в очередь.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Ok'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '429': {$ref: '#/components/responses/Limited'}
+        '500': {$ref: '#/components/responses/Failed'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/analyses/{id}/full:
+    get:
+      tags: [Анализ]
+      operationId: getFullReport
+      summary: Получить расширенный отчёт
+      description: Нужно действующее право на этот анализ. Без доступа возвращается 404. При safety=true или необходимости
+        уточнения расширение недоступно.
+      parameters:
+        - {$ref: '#/components/parameters/AnalysisId'}
+      responses:
+        '200':
+          description: Три сценария и шаги для последующей проверки.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FullReport'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '500': {$ref: '#/components/responses/Failed'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/orders:
+    post:
+      tags: [Демозаказы]
+      operationId: createDemoOrder
+      summary: Создать или получить демонстрационный заказ
+      description: Только текущая версия в канале dev. Сумму и валюту определяет сервер. Для одной пары анализа и SKU повторно возвращается
+        тот же заказ. Реального списания нет.
+      parameters:
+        - {$ref: '#/components/parameters/Origin'}
+        - {$ref: '#/components/parameters/Alter'}
+        - {$ref: '#/components/parameters/Key'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateOrder'}
+      responses:
+        '200':
+          description: Заказ в тестовом контуре.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '429': {$ref: '#/components/responses/Limited'}
+        '500': {$ref: '#/components/responses/Failed'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/orders/{id}/demo-confirm:
+    post:
+      tags: [Демозаказы]
+      operationId: confirmDemoOrder
+      summary: Подтвердить тестовый заказ без оплаты
+      description: Только текущая версия, канал dev и провайдер fixture. Подтверждение уже исполненного заказа не выдаёт право
+        повторно.
+      parameters:
+        - {$ref: '#/components/parameters/OrderId'}
+        - {$ref: '#/components/parameters/Origin'}
+        - {$ref: '#/components/parameters/Alter'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DemoConfirmation'}
+      responses:
+        '200':
+          description: Тестовое право предоставлено.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DemoReceipt'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/Limited'}
+        '500': {$ref: '#/components/responses/Failed'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/analyses/{id}/card:
+    post:
+      tags: [Карточки]
+      operationId: authorizeCard
+      summary: Проверить право на карточку
+      description: >-
+        Для собственной версии с результатом safety=false доступен шаблон chapter. Действующее право
+        на расширенный отчёт той же версии добавляет letter, vector и timeline. При отсутствии результата
+        или safety=true сервер возвращает 404. За растеризацию отвечает POST /card.
+      parameters:
+        - {$ref: '#/components/parameters/AnalysisId'}
+        - {$ref: '#/components/parameters/Origin'}
+        - {$ref: '#/components/parameters/Alter'}
+      responses:
+        '200':
+          description: Анализ принадлежит текущему пользователю и допускает карточку.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CardPermission'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '429': {$ref: '#/components/responses/Limited'}
+        '500': {$ref: '#/components/responses/Failed'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /card:
+    post:
+      tags: [Карточки]
+      operationId: renderCard
+      summary: Получить PNG карточки или прозрачный слой для редактора
+      description: >-
+        Next.js проверяет выбранный шаблон через POST /api/v1/analyses/{id}/card при каждом рендере,
+        включая layer=true. Предел запроса 2048 байт. Размер истории 1080 × 1920, поста 1080 × 1350.
+        Редактор вставляет фото в окно шаблона на устройстве. В запрос передаются
+        параметры оформления и редактируемый текст. Обработанные ошибки возвращают HTTP-статус с пустым телом.
+      parameters:
+        - {$ref: '#/components/parameters/Origin'}
+        - {$ref: '#/components/parameters/Alter'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Card'}
+            examples:
+              editor:
+                summary: Слой для локальной композиции без имени и текста цели
+                value:
+                  id: 17622956-16a1-4f90-bd7f-ac3c65b07e30
+                  format: story
+                  horizon: 1
+                  name: ''
+                  text: ''
+                  template: chapter
+                  layer: true
+                  title: Смена профессии
+                  line: Хочу применить опыт продаж в аналитике.
+                  tags: [Аналитика, Практика, Новая роль]
+      responses:
+        '200':
+          description: PNG со стандартным фоном либо слой с прозрачным окном при layer=true и photo=true.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+          content:
+            image/png:
+              schema: {type: string, format: binary}
+        '400': {description: 'Неверный JSON, неизвестный шаблон или недопустимые параметры оформления.'}
+        '401': {description: Нужен вход.}
+        '403': {description: 'Выбранный шаблон недоступен для этой версии, нет тела запроса либо отклонены Origin, X-Alter или согласие.'}
+        '404': {description: Карточка недоступна для этого анализа.}
+        '413': {description: Превышено 2048 байт.}
+        '422': {description: Заголовок не помещается в две строки, подпись в четыре или композиция перегружена.}
+        '429': {description: Превышен лимит рендера.}
+        '500': {description: Ошибка сервера.}
+        '503': {description: Go API временно недоступен.}
+components:
+  securitySchemes:
+    Session:
+      type: apiKey
+      in: cookie
+      name: alter_session
+      description: HttpOnly, SameSite=Lax и Path=/. Срок по умолчанию 168 часов. В локальной сборке используется
+        HTTP.
+  parameters:
+    Origin:
+      in: header
+      name: Origin
+      required: true
+      description: Должен точно совпадать с PUBLIC_APP_URL. Браузер выставляет заголовок сам.
+      schema: {type: string, format: uri}
+      example: http://localhost:3000
+    Alter:
+      in: header
+      name: X-Alter
+      required: true
+      schema: {type: string, const: '1'}
+    Key:
+      in: header
+      name: Idempotency-Key
+      required: true
+      description: Ненулевой UUID. При повторе запроса используйте прежний ключ.
+      schema:
+        type: string
+        format: uuid
+        not: {const: 00000000-0000-0000-0000-000000000000}
+    AnalysisId:
+      in: path
+      name: id
+      required: true
+      description: UUID анализа владельца.
+      schema: {$ref: '#/components/schemas/ID'}
+    OrderId:
+      in: path
+      name: id
+      required: true
+      description: UUID демонстрационного заказа владельца.
+      schema: {$ref: '#/components/schemas/ID'}
+  headers:
+    RequestId:
+      description: Идентификатор запроса Go API.
+      schema: {$ref: '#/components/schemas/ID'}
+    NoStore:
+      schema: {type: string, const: 'private, no-store'}
+    NoSniff:
+      schema: {type: string, const: nosniff}
+    SessionCookie:
+      description: Установка либо отзыв cookie alter_session.
+      schema: {type: string}
+  responses:
+    Invalid:
+      description: Неверные данные или ключ идемпотентности.
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestId'}
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+        X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Unauthorized:
+      description: Сессия отсутствует либо отклонены данные входа.
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestId'}
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+        X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Forbidden:
+      description: Отклонены Origin, X-Alter, согласие или канал доступа.
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestId'}
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+        X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Missing:
+      description: Объект не найден, недоступен владельцу или не готов для операции.
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestId'}
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+        X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Conflict:
+      description: Текущее состояние не допускает операцию.
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestId'}
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+        X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Limited:
+      description: Исчерпан локальный лимит запросов.
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestId'}
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+        X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Failed:
+      description: Внутренняя ошибка при обработке запроса.
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestId'}
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+        X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Unavailable:
+      description: Сервис недоступен или интеграция отключена.
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestId'}
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+        X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+  schemas:
+    ID: {type: string, format: uuid}
+    Amount:
+      type: integer
+      minimum: 1
+      maximum: 100000000
+      format: int64
+      description: Целое число копеек. Значение задаёт сервер.
+    Error:
+      type: object
+      additionalProperties: false
+      required: [code, message, requestId]
+      properties:
+        code:
+          type: string
+          enum:
+            - invalid_story
+            - adult_required
+            - safety
+            - Bad Request
+            - Unauthorized
+            - Forbidden
+            - Not Found
+            - Conflict
+            - Too Many Requests
+            - Internal Server Error
+            - Service Unavailable
+        message: {type: string, minLength: 1, description: Публичное сообщение на русском языке.}
+        requestId: {$ref: '#/components/schemas/ID'}
+    Ok:
+      type: object
+      additionalProperties: false
+      required: [ok]
+      properties:
+        ok: {type: boolean, const: true}
+    ReportOffer:
+      type: object
+      description: Разовый демозаказ в копейках. Вне акции amount и regular совпадают. В ранее созданном заказе применяется его сохранённая сумма.
+      additionalProperties: false
+      required: [amount, regular]
+      properties:
+        amount: {$ref: '#/components/schemas/Amount'}
+        regular: {$ref: '#/components/schemas/Amount'}
+        endsAt: {type: string, format: date-time, description: Момент перехода к цене regular. Верхняя граница не входит в период.}
+    Config:
+      type: object
+      additionalProperties: false
+      required: [dev, max, telegram, consent, offer]
+      properties:
+        offer: {$ref: '#/components/schemas/ReportOffer'}
+        externalVersion: {type: string, const: deepseek-v1, description: Только если доступен выбор DeepSeek для вымышленных ответов.}
+        dev: {type: boolean, const: true}
+        max: {type: boolean}
+        telegram: {type: boolean}
+        consent: {type: string, const: local-1}
+    MessengerLaunch:
+      type: object
+      additionalProperties: false
+      required: [initData]
+      properties:
+        initData:
+          type: string
+          minLength: 1
+          description: Сырые подписанные параметры запуска из официального моста. Сервер проверяет подпись и время.
+          writeOnly: true
+    EmailStart:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email:
+          type: string
+          minLength: 1
+          maxLength: 254
+          description: До 254 байт. Адрес без отображаемого имени.
+          format: email
+    Challenge:
+      type: object
+      additionalProperties: false
+      required: [challengeId]
+      properties:
+        challengeId: {$ref: '#/components/schemas/ID'}
+    EmailVerification:
+      type: object
+      additionalProperties: false
+      required: [challengeId, code]
+      properties:
+        challengeId: {$ref: '#/components/schemas/ID'}
+        code:
+          type: string
+          pattern: ^[0-9]{8}$
+          writeOnly: true
+          description: Строка для сохранения ведущих нулей.
+    Channel:
+      type: string
+      enum: [dev, max, telegram, email]
+    Account:
+      type: object
+      additionalProperties: false
+      required: [consent, channel, analysis, purchases]
+      properties:
+        consent: {type: boolean}
+        channel: {$ref: '#/components/schemas/Channel'}
+        analysis:
+          oneOf:
+            - {$ref: '#/components/schemas/ID'}
+            - {const: ''}
+          description: UUID текущей версии анализа либо пустая строка до первого запуска.
+        purchases:
+          type: array
+          description: Доступные купленные демоотчёты по всем версиям, от последних покупок к первым.
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, headline]
+            properties:
+              id:
+                $ref: '#/components/schemas/ID'
+                description: UUID версии анализа для GET /api/v1/analyses/{id}/full.
+              headline: {type: string}
+    Consent:
+      type: object
+      additionalProperties: false
+      required: [adult, accepted, version]
+      properties:
+        adult: {type: boolean, const: true}
+        accepted: {type: boolean, const: true}
+        version: {type: string, const: local-1}
+    DeleteAccount:
+      type: object
+      additionalProperties: false
+      required: [confirm]
+      properties:
+        confirm: {type: boolean, const: true}
+    Priority:
+      type: string
+      enum: [Творчество, Карьера, Близкие, Обучение, Отдых, Самостоятельность, Движение, Другое]
+    Profile:
+      type: object
+      additionalProperties: false
+      properties:
+        name: {type: string, maxLength: 32, pattern: '^[^<>\u0000]*$'}
+        age:
+          description: Ноль означает пропуск. Подтверждение 18+ передаётся отдельно в согласии.
+          default: 0
+          oneOf:
+            - {const: 0}
+            - {type: integer, minimum: 18, maximum: 120}
+        occupation: {type: string, maxLength: 60, pattern: '^[^<>\u0000]*$', default: ''}
+        past: {type: string, maxLength: 160, pattern: '^[^<>\u0000]*$'}
+        routine: {type: string, maxLength: 150, pattern: '^[^<>\u0000]*$'}
+        priorities:
+          oneOf:
+            - type: array
+              items: {$ref: '#/components/schemas/Priority'}
+              minItems: 0
+              maxItems: 3
+              uniqueItems: true
+            - {type: 'null'}
+        goal: {type: string, maxLength: 140, pattern: '^[^<>\u0000]*$'}
+        dream: {type: string, maxLength: 160, pattern: '^[^<>\u0000]*$'}
+        barrier: {type: string, maxLength: 160, pattern: '^[^<>\u0000]*$'}
+        resource: {type: string, maxLength: 160, pattern: '^[^<>\u0000]*$'}
+        minutes:
+          type: integer
+          minimum: 0
+          maximum: 10080
+          description: Доступное время за неделю. Ноль означает пропуск.
+      description: Черновик может содержать только часть полей. Строки анкеты ограничены по числу символов Unicode.
+    ConfirmedProfile:
+      description: Возраст и занятие можно пропустить. Если возраст указан, допустимы только 18–120 лет.
+      examples:
+        - {age: 0, occupation: '', priorities: [Творчество], goal: Научиться рисовать акварелью, minutes: 60}
+      allOf:
+        - {$ref: '#/components/schemas/Profile'}
+        - type: object
+          required: [priorities, goal]
+          properties:
+            priorities: {type: array, minItems: 1, description: Порядок важен. Первый выбор задаёт тему сценария.}
+            goal:
+              type: string
+              minLength: 3
+              maxLength: 140
+              description: После обрезки крайних пробелов минимум три символа.
+              pattern: \S[\s\S]+\S
+    Draft:
+      type: object
+      additionalProperties: false
+      required: [profile, step]
+      properties:
+        profile: {$ref: '#/components/schemas/Profile'}
+        step: {type: integer, minimum: 0, maximum: 6}
+    Saved:
+      type: object
+      additionalProperties: false
+      required: [saved]
+      properties:
+        saved: {type: boolean, const: true}
+    SubmitAnalysis:
+      type: object
+      additionalProperties: false
+      required: [profile]
+      properties:
+        profile: {$ref: '#/components/schemas/ConfirmedProfile'}
+        externalVersion:
+          type: string
+          const: deepseek-v1
+          description: Отдельное согласие на передачу данных этой версии в DeepSeek. Без поля действует локальный разбор.
+        correct:
+          type: boolean
+          default: false
+          description: Создать новую версию при изменении ответов.
+        previousId:
+          $ref: '#/components/schemas/ID'
+          description: UUID текущей версии до исправления. При первом запуске пропустите поле.
+      if:
+        required: [correct]
+        properties:
+          correct: {const: true}
+      then:
+        required: [previousId]
+    AcceptedAnalysis:
+      type: object
+      additionalProperties: false
+      required: [id]
+      properties:
+        id: {$ref: '#/components/schemas/ID'}
+    Source:
+      type: object
+      additionalProperties: false
+      required: [id, doi, title, year, summary, limitation, version]
+      properties:
+        id: {type: string, minLength: 1}
+        doi: {type: string, pattern: '^10\.[0-9]{4,9}/[a-z0-9._()/;-]+$'}
+        title: {type: string, minLength: 1}
+        year: {type: integer}
+        summary: {type: string, minLength: 1}
+        limitation: {type: string, minLength: 1}
+        version: {type: integer, minimum: 1}
+    Observation:
+      type: object
+      additionalProperties: false
+      required: [title, text, facts]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 84}
+        text: {type: string, minLength: 1, maxLength: 750}
+        facts:
+          type: array
+          items:
+            type: string
+            enum: [occupation, past, priorities, goal, routine, barrier, resource, dream, minutes]
+          minItems: 1
+          maxItems: 8
+          uniqueItems: true
+    Milestone:
+      type: object
+      additionalProperties: false
+      required: [months, text]
+      properties:
+        months:
+          type: integer
+          enum: [0, 12, 36]
+        text: {type: string, minLength: 1, maxLength: 540}
+    CardCopy:
+      type: object
+      additionalProperties: false
+      required: [title, line]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 36}
+        line: {type: string, minLength: 1, maxLength: 120}
+    Portrait:
+      type: object
+      additionalProperties: false
+      description: >-
+        Для редактора предназначены cards, tags и совместимые с прежним клиентом title и line. Сервер выбирает подписи
+        без дословного переноса свободных ответов. Поля insight и fallback доступны только владельцу.
+      required: [title, line, tags, cards, insight, fallback]
+      properties:
+        cards:
+          type: object
+          description: Подписи для предпросмотра. Право на рендеринг отдельно проверяет сервер.
+          additionalProperties: false
+          required: [chapter, letter, vector, timeline]
+          properties:
+            chapter: {$ref: '#/components/schemas/CardCopy'}
+            letter: {$ref: '#/components/schemas/CardCopy'}
+            vector: {$ref: '#/components/schemas/CardCopy'}
+            timeline: {$ref: '#/components/schemas/CardCopy'}
+        title: {type: string, minLength: 1}
+        line: {type: string, minLength: 1}
+        tags:
+          type: array
+          items: {type: string, minLength: 1}
+          minItems: 3
+          maxItems: 3
+          description: Три короткие подписи о занятии, ритме и дополнительном выборе.
+        insight: {type: string, minLength: 1, description: Личная подсказка о выбранном ритме.}
+        fallback: {type: string, minLength: 1, description: Запасной вариант действия для владельца.}
+    Year:
+      type: object
+      additionalProperties: false
+      description: Возможный сценарий 2027 года по теме цели и бюджету времени без дословных личных ответов.
+      required: [title, january, spring, december]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 27}
+        january: {type: string, minLength: 1, maxLength: 115}
+        spring: {type: string, minLength: 1, maxLength: 115}
+        december: {type: string, minLength: 1, maxLength: 115}
+    Preview:
+      type: object
+      additionalProperties: false
+      required: [safety, fixture, headline, observations, timeline, step, sourceIds, sources]
+      properties:
+        safety: {type: boolean, const: false}
+        fixture: {type: boolean}
+        headline: {type: string, minLength: 1, maxLength: 220}
+        year: {$ref: '#/components/schemas/Year'}
+        portrait: {$ref: '#/components/schemas/Portrait'}
+        observations:
+          type: array
+          items: {$ref: '#/components/schemas/Observation'}
+          minItems: 2
+          maxItems: 3
+        timeline:
+          type: array
+          items: {$ref: '#/components/schemas/Milestone'}
+          minItems: 3
+          maxItems: 3
+          description: Три точки в порядке 0, 12 и 36 месяцев.
+        step: {type: string, minLength: 1, maxLength: 420}
+        sourceIds:
+          type: array
+          items: {type: string, minLength: 1}
+          minItems: 0
+          maxItems: 8
+          uniqueItems: true
+        sources:
+          type: array
+          items: {$ref: '#/components/schemas/Source'}
+          minItems: 0
+          maxItems: 8
+          description: Снимки версий публикаций, использованных при создании результата.
+      if:
+        properties:
+          headline: {const: Уточните цель}
+      then:
+        not: {anyOf: [{required: [portrait]}, {required: [year]}]}
+    SafetyResponse:
+      type: object
+      additionalProperties: false
+      required: [safety, fixture, headline, observations, timeline, step, sourceIds, sources]
+      properties:
+        safety: {type: boolean, const: true}
+        fixture: {type: boolean}
+        headline: {type: string, const: ''}
+        observations: {type: 'null'}
+        timeline: {type: 'null'}
+        step: {type: string, const: ''}
+        sourceIds: {type: 'null'}
+        sources:
+          type: array
+          items: {$ref: '#/components/schemas/Source'}
+          minItems: 0
+          maxItems: 0
+      description: Обычный сценарий не генерируется. Клиент выводит текст поддержки без коммерческого предложения.
+    Result:
+      oneOf:
+        - {$ref: '#/components/schemas/Preview'}
+        - {$ref: '#/components/schemas/SafetyResponse'}
+    Analysis:
+      type: object
+      additionalProperties: false
+      required: [current, unlocked, demoCheckout, price, offer, status, stage, result, profile]
+      properties:
+        current:
+          type: boolean
+          description: Запрошена текущая версия анализа владельца.
+        unlocked: {type: boolean}
+        demoCheckout: {type: boolean}
+        price: {$ref: '#/components/schemas/Amount'}
+        offer: {$ref: '#/components/schemas/ReportOffer'}
+        status:
+          type: string
+          enum: [queued, working, failed, ready]
+        stage:
+          type: string
+          enum: [accepted, profile, context, goals, sources, scenario, recommendations, validation, done, retry]
+        result:
+          oneOf:
+            - {$ref: '#/components/schemas/Result'}
+            - {type: 'null'}
+        profile: {$ref: '#/components/schemas/ConfirmedProfile'}
+      if:
+        properties:
+          status: {const: ready}
+      then:
+        properties:
+          result: {type: object}
+      else:
+        properties:
+          result: {type: 'null'}
+    Path:
+      type: object
+      additionalProperties: false
+      required: [title, condition, year, later, cost]
+      properties:
+        title: {type: string}
+        condition: {type: string}
+        year: {type: string}
+        later: {type: string}
+        cost: {type: string, description: Ограничения и компромиссы сценария.}
+    FullReport:
+      type: object
+      additionalProperties: false
+      required: [paths, steps]
+      properties:
+        paths:
+          type: array
+          items: {$ref: '#/components/schemas/Path'}
+          minItems: 3
+          maxItems: 3
+        steps:
+          type: array
+          items: {type: string}
+          minItems: 3
+          maxItems: 3
+          description: План в порядке 7, 30 и 90 дней.
+    CreateOrder:
+      type: object
+      additionalProperties: false
+      required: [analysisId, sku]
+      properties:
+        analysisId: {$ref: '#/components/schemas/ID'}
+        sku: {type: string, const: LIFE_REPORT}
+    OrderState:
+      type: string
+      enum: [pending, fulfilled, revoked]
+    Order:
+      type: object
+      additionalProperties: false
+      required: [id, amount, currency, status, demo]
+      properties:
+        id: {$ref: '#/components/schemas/ID'}
+        amount: {$ref: '#/components/schemas/Amount'}
+        currency: {type: string, const: RUB}
+        status: {$ref: '#/components/schemas/OrderState'}
+        demo: {type: boolean, const: true}
+    DemoConfirmation:
+      type: object
+      additionalProperties: false
+      required: [demo]
+      properties:
+        demo: {type: boolean, const: true}
+    DemoReceipt:
+      type: object
+      additionalProperties: false
+      required: [demo, unlocked]
+      properties:
+        demo: {type: boolean, const: true}
+        unlocked: {type: boolean, const: true}
+    CardTemplate:
+      type: string
+      enum: [chapter, letter, vector, timeline]
+      description: 'chapter — «Моё будущее», letter — «Три сценария», vector — «Мой вектор», timeline — «Таймлайн».'
+    CardPermission:
+      type: object
+      additionalProperties: false
+      required: [templates]
+      properties:
+        templates:
+          type: array
+          items: {$ref: '#/components/schemas/CardTemplate'}
+          enum:
+            - [chapter]
+            - [chapter, letter, vector, timeline]
+          description: Второй набор доступен при действующем праве на расширенный отчёт этой версии.
+    Card:
+      type: object
+      additionalProperties: false
+      required: [id, name, text, horizon, format]
+      not: {required: [weeklyMinutes, resolution]}
+      properties:
+        weeklyMinutes:
+          type: integer
+          minimum: 1
+          maximum: 10080
+          description: Отобразить долю всей недели и расчёт за 52 недели. Значение для изображения, профиль не меняется.
+        resolution:
+          type: string
+          enum: [work, family, hobby]
+          description: Показать опубликованную долю участников по теме первой новогодней цели. Нельзя сочетать с weeklyMinutes.
+        id: {type: string, format: uuid, pattern: '^[-a-f0-9]{36}$'}
+        name: {type: string, maxLength: 32, pattern: '^[^\u0000-\u001f\u007f-\u009f\ufffe\uffff\u202a-\u202e\u2066-\u2069]*$'}
+        text:
+          type: string
+          maxLength: 84
+          pattern: '^[^\u0000-\u001f\u007f-\u009f\ufffe\uffff\u202a-\u202e\u2066-\u2069]*$'
+          description: Собственная подпись. Непустой текст после обрезки пробелов заменяет line.
+        template:
+          oneOf:
+            - {$ref: '#/components/schemas/CardTemplate'}
+            - {type: 'null'}
+          default: chapter
+          description: При пропуске или null выбирается chapter.
+        layer:
+          type: boolean
+          default: false
+          description: Режим редактора.
+        photo:
+          type: boolean
+          default: false
+          description: Сочетание photo=true и layer=true оставляет в PNG прозрачный круг для локальной вставки снимка.
+        palette: {type: integer, enum: [0, 1, 2], default: 0, description: 'Лаванда, голубой или мята.'}
+        title:
+          type: [string, 'null']
+          maxLength: 36
+          pattern: '^[^\u0000-\u001f\u007f-\u009f\ufffe\uffff\u202a-\u202e\u2066-\u2069]*$'
+          description: Пустое значение скрывает заголовок.
+        line:
+          type: [string, 'null']
+          maxLength: 120
+          pattern: '^[^\u0000-\u001f\u007f-\u009f\ufffe\uffff\u202a-\u202e\u2066-\u2069]*$'
+          description: Подпись при пустом text.
+        tags:
+          type: array
+          maxItems: 3
+          items: {type: string, maxLength: 22, pattern: '^[^\u0000-\u001f\u007f-\u009f\ufffe\uffff\u202a-\u202e\u2066-\u2069]*$'}
+        horizon:
+          type: integer
+          enum: [1, 3, 4, 9, 19]
+          description: Смещение относительно 2026 года. Значение 3 поддерживается для прежних клиентов.
+        format:
+          type: string
+          enum: [story, post]
+      description: >-
+        Поля name и text обязательны. Чтобы скрыть имя и собственную подпись, передайте пустые строки.
+        Рендерер проверяет длину в кодовых единицах UTF-16. Для символов вне базовой многоязычной
+        плоскости это ограничение строже, чем maxLength. Фото и личные подсказки в запрос не входят.
+    ExportIdentity:
+      type: object
+      additionalProperties: false
+      required: [user_id, provider, provider_user_id]
+      properties:
+        user_id: {$ref: '#/components/schemas/ID'}
+        provider: {$ref: '#/components/schemas/Channel'}
+        provider_user_id: {type: string}
+    ExportConsent:
+      type: object
+      additionalProperties: false
+      required: [user_id, version, adult, accepted_at]
+      properties:
+        user_id: {$ref: '#/components/schemas/ID'}
+        version: {type: string}
+        adult: {type: boolean, const: true}
+        accepted_at: {type: string, format: date-time}
+    ExportDraft:
+      type: object
+      additionalProperties: false
+      required: [user_id, profile, step, updated_at]
+      properties:
+        user_id: {$ref: '#/components/schemas/ID'}
+        profile: {$ref: '#/components/schemas/Profile'}
+        step: {type: integer, minimum: 0, maximum: 6}
+        updated_at: {type: string, format: date-time}
+    ExportPlan:
+      type: object
+      additionalProperties: false
+      required: [topic, trial, marker, next]
+      properties:
+        topic: {type: string}
+        trial: {type: string}
+        marker: {type: string}
+        next: {type: string}
+    ExportAnalysis:
+      type: object
+      additionalProperties: false
+      required: [id, user_id, revision, is_current, profile, result, plan, created_at]
+      properties:
+        id: {$ref: '#/components/schemas/ID'}
+        user_id: {$ref: '#/components/schemas/ID'}
+        revision: {$ref: '#/components/schemas/ID'}
+        is_current: {type: boolean}
+        profile: {$ref: '#/components/schemas/ConfirmedProfile'}
+        result:
+          description: Сохранённый результат без полей portrait и year. Они вычисляются при чтении анализа.
+          oneOf:
+            - $ref: '#/components/schemas/Result'
+              not: {anyOf: [{required: [portrait]}, {required: [year]}]}
+            - {type: 'null'}
+        plan:
+          oneOf:
+            - {$ref: '#/components/schemas/ExportPlan'}
+            - {type: 'null'}
+        created_at: {type: string, format: date-time}
+    ExportOrder:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - user_id
+        - analysis_id
+        - sku
+        - provider
+        - currency
+        - amount_minor
+        - idempotency_key
+        - status
+        - created_at
+      properties:
+        id: {$ref: '#/components/schemas/ID'}
+        user_id: {$ref: '#/components/schemas/ID'}
+        analysis_id: {$ref: '#/components/schemas/ID'}
+        sku: {type: string, const: LIFE_REPORT}
+        provider: {type: string, const: fixture}
+        currency: {type: string, const: RUB}
+        amount_minor: {$ref: '#/components/schemas/Amount'}
+        idempotency_key: {$ref: '#/components/schemas/ID'}
+        status: {$ref: '#/components/schemas/OrderState'}
+        created_at: {type: string, format: date-time}
+    ExportAccess:
+      type: object
+      additionalProperties: false
+      required: [order_id, user_id, analysis_id, granted_at, revoked_at]
+      properties:
+        order_id: {$ref: '#/components/schemas/ID'}
+        user_id: {$ref: '#/components/schemas/ID'}
+        analysis_id: {$ref: '#/components/schemas/ID'}
+        granted_at: {type: string, format: date-time}
+        revoked_at:
+          oneOf:
+            - {type: string, format: date-time}
+            - {type: 'null'}
+    Export:
+      type: object
+      additionalProperties: false
+      required: [created, draft, orders, access, analyses, consents, identity]
+      properties:
+        created: {type: string, format: date-time}
+        draft:
+          oneOf:
+            - {$ref: '#/components/schemas/ExportDraft'}
+            - {type: 'null'}
+        orders:
+          oneOf:
+            - type: array
+              items: {$ref: '#/components/schemas/ExportOrder'}
+            - {type: 'null'}
+        access:
+          oneOf:
+            - type: array
+              items: {$ref: '#/components/schemas/ExportAccess'}
+            - {type: 'null'}
+        analyses:
+          type: array
+          description: Версии по убыванию времени создания. До первого анализа массив пуст.
+          items: {$ref: '#/components/schemas/ExportAnalysis'}
+        consents:
+          oneOf:
+            - type: array
+              items: {$ref: '#/components/schemas/ExportConsent'}
+            - {type: 'null'}
+        identity:
+          type: array
+          items: {$ref: '#/components/schemas/ExportIdentity'}
+          minItems: 1

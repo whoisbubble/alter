@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#f6f7ff" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      name="description"
+      content="Сколько часов за год вы сможете уделить любимому делу? Выберите цель и посчитайте, как повлияют на план свободные недели. Сохраните свою карточку на 2027 год."
+    />
+    <meta property="og:url" content="https://bostoncrew.ru/2027/" />
+    <meta property="og:title" content="Мой 2027 год · ALTER by bostoncrew" />
+    <title>Сколько времени у вас на мечту? · ALTER by bostoncrew</title>
+    <link rel="icon" href="logo.png" />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand"><img src="logo.png" alt="ALTER" /> by bostoncrew</div>
+      <span>Бесплатный расчёт</span>
+    </header>
+    <main>
+      <h1>Что вам дадут два часа в неделю?</h1>
+      <section class="choice" aria-label="Ваш план">
+        <fieldset id="goal">
+          <legend>На что вы хотите найти время?</legend>
+          <div>
+            <button type="button" aria-pressed="true" data-goal="work">
+              Новая профессия
+            </button>
+            <button type="button" aria-pressed="false" data-goal="art">
+              Творчество
+            </button>
+            <button type="button" aria-pressed="false" data-goal="sport">
+              Движение
+            </button>
+            <button type="button" aria-pressed="false" data-goal="family">
+              Близкие
+            </button>
+          </div>
+        </fieldset>
+        <fieldset id="time">
+          <legend>Сколько времени есть в неделю?</legend>
+          <div>
+            <button type="button" data-minutes="30" aria-pressed="false">
+              30 мин
+            </button>
+            <button type="button" data-minutes="60" aria-pressed="false">
+              1 ч
+            </button>
+            <button type="button" data-minutes="120" aria-pressed="true">
+              2 ч
+            </button>
+            <button type="button" data-minutes="240" aria-pressed="false">
+              4 ч
+            </button>
+          </div>
+        </fieldset>
+        <label for="pause"
+          >Сколько недель оставим на перерывы?
+          <select id="pause">
+            <option value="0">0</option>
+            <option value="2">2</option>
+            <option value="4">4</option>
+            <option value="8">8</option>
+            <option value="12">12</option>
+            <option value="26">26</option>
+          </select>
+        </label>
+      </section>
+      <section class="result" aria-live="polite" aria-atomic="true">
+        <div class="eyebrow">Мой 2027 год</div>
+        <h2 id="hours">104 ч</h2>
+        <p id="calculation">2 ч × 52 недели</p>
+        <p id="scene"></p>
+      </section>
+      <figure>
+        <canvas
+          id="poster"
+          width="1080"
+          height="1920"
+          role="img"
+          aria-label="Карточка моего 2027 года"
+        ></canvas>
+      </figure>
+      <section class="step">
+        <h2>С чего начать</h2>
+        <p id="first-step"></p>
+      </section>
+      <section class="actions" aria-label="Ваша карточка">
+        <button type="button" id="download" disabled>
+          Скачать карточку
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            aria-hidden="true"
+          >
+            <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" />
+          </svg>
+        </button>
+        <button type="button" id="share" hidden>Поделиться</button>
+        <span role="status" id="notice"></span>
+      </section>
+      <noscript
+        >Для расчёта и создания карточки включите JavaScript в
+        браузере.</noscript
+      >
+    </main>
+    <footer>
+      Считаем по 52 неделям. Сцену для декабря можно взять за ориентир. Ваш
+      выбор остаётся на устройстве.
+    </footer>
+  </body>
+</html>

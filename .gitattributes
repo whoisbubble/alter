@@ -1,0 +1,10 @@
+* text=auto eol=lf
+*.png binary
+*.webp binary
+*.ttf binary
+*.woff2 binary
+
+# Keep the private brief and duplicate source artwork out of git archives.
+AGENTS.md export-ignore
+/ALTER_MASTER_PROMPT.md export-ignore
+/Design export-ignore

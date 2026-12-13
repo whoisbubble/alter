@@ -1,0 +1,21 @@
+FROM node:24.19.0-bookworm-slim@sha256:a9f5f7c91a432850b2a8a7797adf5eadb6c733ceed61167806cee7ea7fbc29df AS node
+ENV NEXT_TELEMETRY_DISABLED=1 API_INTERNAL_URL=http://api:8080
+WORKDIR /app
+
+FROM node AS sources
+RUN npm install -g pnpm@11.25.0 && chown node:node /app
+USER node
+COPY --chown=node:node apps/web/ ./
+RUN --mount=type=cache,target=/home/node/.local/share/pnpm/store,uid=1000,gid=1000 \
+    pnpm install --frozen-lockfile
+
+FROM sources AS build
+RUN pnpm build
+
+FROM node AS runtime
+ENV NODE_ENV=production HOSTNAME=0.0.0.0 PORT=3000
+COPY --from=build --chown=node:node /app/.next/standalone ./
+COPY --from=build --chown=node:node /app/.next/static ./.next/static
+COPY --from=build --chown=node:node /app/public ./public
+USER node
+CMD ["node", "server.js"]

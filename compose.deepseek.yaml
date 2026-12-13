@@ -1,0 +1,19 @@
+# Optional overlay. Strictly local ingress, only the worker gets the key and egress.
+x-external: &external
+  AI_PROVIDER: "${AI_PROVIDER:?Set AI_PROVIDER=deepseek}"
+  AI_LIVE_ENABLED: "${AI_LIVE_ENABLED:?Set AI_LIVE_ENABLED=true}"
+  DEEPSEEK_MODEL: "${DEEPSEEK_MODEL:-deepseek-flash}"
+  DEEPSEEK_BASE_URL: "${DEEPSEEK_BASE_URL:-https://api.deepseek.com}"
+  AI_DAILY_GENERATIONS: "${AI_DAILY_GENERATIONS:-10}"
+
+services:
+  api:
+    environment: *external
+  worker:
+    environment:
+      <<: *external
+      DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY:?Set DEEPSEEK_API_KEY in the server .env}"
+    networks: [private, outbound]
+
+networks:
+  outbound: {}

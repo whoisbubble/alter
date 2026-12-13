@@ -1,0 +1,83 @@
+name: ALTER checks
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Start isolated PostgreSQL
+        run: |
+          password=$(openssl rand -hex 32)
+          echo "::add-mask::$password"
+          docker run --detach --name alter-ci --publish 127.0.0.1:55433:5432 \
+            -e POSTGRES_DB=alter_test -e POSTGRES_PASSWORD="$password" \
+            postgres:17.12-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+          timeout 90 bash -c 'until docker exec alter-ci pg_isready -h 127.0.0.1 -U postgres -d alter_test; do sleep 2; done'
+          echo "TEST_DATABASE_URL=postgres://postgres:$password@127.0.0.1:55433/alter_test?sslmode=disable" >> "$GITHUB_ENV"
+      - name: Format and vet
+        run: |
+          test -z "$(gofmt -l cmd internal)"
+          go vet ./...
+      - name: Migrate, import, repeat
+        run: |
+          export DATABASE_URL="$TEST_DATABASE_URL"
+          go run ./cmd/migrate
+          go run ./cmd/research
+          go run ./cmd/migrate
+          go run ./cmd/research
+      - run: go test -race -count=1 -tags=integration ./...
+      - if: always()
+        run: docker rm -f alter-ci || true
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.19.0"
+      - run: npm install --global pnpm@11.25.0
+      - name: Verify research figures and references
+        run: node --test research/stats.test.mjs
+      - name: TypeScript and ESLint
+        working-directory: apps/web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm lint
+          pnpm exec playwright install --with-deps chromium
+      - name: Validate and start release builds on loopback
+        run: |
+          docker compose config --quiet
+          docker compose -f compose.yaml -f compose.dev.yaml config --quiet
+          docker compose up -d --build
+          curl --retry 30 --retry-connrefused --retry-delay 2 -fsS http://localhost:3000/api/v1/readyz
+          curl -fsS http://localhost:3000/api/v1/research/sources | jq -e 'length > 0'
+      - run: node infra/smoke.mjs
+      - name: Browser acceptance
+        working-directory: apps/web
+        run: pnpm e2e
+      - if: failure()
+        run: |
+          docker compose ps --all
+          docker compose logs --no-color --tail=60 migrate api worker web caddy
+      - if: always()
+        run: docker compose down --volumes

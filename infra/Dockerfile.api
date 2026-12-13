@@ -1,0 +1,27 @@
+FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
+WORKDIR /src
+COPY backend/go.mod backend/go.sum ./
+RUN go mod download
+COPY backend/ ./
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags="-s -w" -o /bin/alter/ \
+      ./cmd/api ./cmd/worker ./cmd/migrate ./cmd/research
+
+FROM postgres:17.12-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67 AS migrate
+WORKDIR /opt/alter/backend
+COPY --from=build /bin/alter/migrate /bin/alter/research /usr/local/bin/
+COPY backend/db/migrations/ ./db/migrations/
+COPY research/seed/sources.json /opt/alter/research/seed/sources.json
+COPY infra/migrate.sh infra/grant.sql ./
+USER 10001:10001
+ENTRYPOINT ["/bin/sh", "migrate.sh"]
+
+FROM alpine:3.23.3@sha256:25109184c71bdad752c8312a8623239686a9a2071e8825f20acb8f2198c3f659 AS runtime
+WORKDIR /opt/alter
+# A verified TLS chain is required when the optional worker contacts DeepSeek.
+RUN test -s /etc/ssl/certs/ca-certificates.crt
+COPY --from=build /bin/alter/api /bin/alter/worker /usr/local/bin/
+COPY infra/start.sh ./
+USER 10001:10001
+ENTRYPOINT ["/bin/sh", "start.sh"]
+CMD ["api"]

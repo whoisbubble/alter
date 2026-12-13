@@ -1,0 +1,135 @@
+name: alter-local
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "3"
+x-service: &service
+  <<: *common
+  build:
+    context: .
+    dockerfile: infra/Dockerfile.api
+    target: runtime
+  environment:
+    APP_ENV: development
+    AI_PROVIDER: fixture
+    FULL_PRICE_RUB_MINOR: "${FULL_PRICE_RUB_MINOR:-20000}"
+    NEW_YEAR_PRICE_RUB_MINOR: "${NEW_YEAR_PRICE_RUB_MINOR:-}"
+    SESSION_TTL_HOURS: "${SESSION_TTL_HOURS:-168}"
+    LISTEN_ADDR: ":8080"
+    PUBLIC_APP_URL: "http://localhost:${ALTER_PORT:-3000}"
+  volumes:
+    - app-key:/run/alter-app:ro
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+  read_only: true
+  security_opt:
+    - no-new-privileges:true
+  cap_drop: [ALL]
+  networks: [private]
+
+services:
+  postgres:
+    <<: *common
+    image: postgres:17.12-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+    entrypoint: ["/bin/sh", "/opt/alter/postgres.sh"]
+    environment:
+      POSTGRES_DB: alter
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - app-key:/run/alter-app
+      - migration-key:/run/alter-migrate
+      - ./infra/postgres.sh:/opt/alter/postgres.sh:ro
+      - ./infra/init.sql:/docker-entrypoint-initdb.d/alter.sql:ro
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "alter"]
+      interval: 3s
+      timeout: 3s
+      retries: 25
+
+  migrate:
+    <<: *common
+    restart: "no"
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.api
+      target: migrate
+    volumes:
+      - migration-key:/run/alter-migrate:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [private]
+
+  api:
+    <<: *service
+    command: ["api"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/api/v1/readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  worker:
+    <<: *service
+    command: ["worker"]
+    healthcheck:
+      test: ["CMD", "pgrep", "-x", "worker"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+  web:
+    <<: *common
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.web
+      target: runtime
+    environment:
+      API_INTERNAL_URL: "http://api:8080"
+      CARD_DOMAIN: "${CARD_DOMAIN:-bostoncrew.ru}"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1))"]
+      interval: 10s
+      timeout: 6s
+      retries: 10
+      start_period: 15s
+
+  caddy:
+    <<: *common
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    user: "10001:10001"
+    environment:
+      XDG_DATA_HOME: /tmp/caddy/data
+      XDG_CONFIG_HOME: /tmp/caddy/config
+    volumes:
+      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
+    ports:
+      - "127.0.0.1:${ALTER_PORT:-3000}:8080"
+    networks: [private, edge]
+    depends_on:
+      web:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/api/v1/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+networks:
+  private:
+    internal: true
+  edge: {}
+volumes:
+  pg-data: {}
+  app-key: {}
+  migration-key: {}

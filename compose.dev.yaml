@@ -1,0 +1,11 @@
+# Optional hot reload. Keep the same origin and DB isolation as compose.yaml.
+services:
+  web:
+    build:
+      target: sources
+    command: ["node", "node_modules/next/dist/bin/next", "dev", "--hostname", "0.0.0.0"]
+    volumes:
+      - ./apps/web/app:/app/app:ro
+      - ./apps/web/components:/app/components:ro
+      - ./apps/web/lib:/app/lib:ro
+      - ./apps/web/public:/app/public:ro

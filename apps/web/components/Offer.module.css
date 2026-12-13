@@ -1,0 +1,205 @@
+.price {
+  color: #262246;
+  font-weight: 650;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+  display: grid;
+  gap: 6px;
+}
+.price strong {
+  margin-right: 4px;
+  font-size: clamp(1.7rem, 2.5vw, 2.25rem);
+  letter-spacing: -0.05em;
+  color: #4232b4;
+}
+.price small {
+  max-width: 42ch;
+  font-size: 0.86rem;
+  font-weight: 540;
+  color: #545978;
+}
+.snow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #5140c6;
+  font-size: 0.89rem;
+  font-weight: 760;
+}
+.snow svg {
+  flex-shrink: 0;
+}
+.pitch .price {
+  padding: 14px 16px;
+  border: 1px solid white;
+  border-radius: 18px;
+  background: #ffffffad;
+}
+.pitch .price small,
+.pitch .disclaimer {
+  margin-top: 0;
+  color: #494961;
+}
+.pitch .kicker {
+  font-size: 0.84rem;
+  letter-spacing: 0.025em;
+  font-weight: 780;
+  color: #5140c6;
+}
+.pitch h2 {
+  font-size: clamp(1.5rem, 3vw, 2.15rem);
+  letter-spacing: -0.04em;
+  max-width: 23ch;
+}
+.preview {
+  display: grid;
+  width: min(100%, 390px);
+  grid-template-columns: minmax(0, 40%) minmax(0, 60%);
+  align-items: center;
+  gap: 5px;
+}
+.preview svg {
+  width: 100%;
+  height: auto;
+}
+.preview > div {
+  display: grid;
+  gap: clamp(6px, 2.8vw, 16px);
+  font-size: clamp(0.84rem, 3.8vw, 1.03rem);
+  line-height: 1.28;
+}
+.study,
+.jobs {
+  margin-block: 24px;
+  padding: clamp(16px, 3vw, 26px);
+  border: 1px solid #e5e7f0;
+  border-radius: 22px;
+}
+.study {
+  background: linear-gradient(130deg, #e1f7f1, #f3f5ff 75%);
+}
+.study small,
+.jobs small {
+  display: block;
+  color: #444d69;
+  margin-top: 8px;
+  max-width: 60ch;
+}
+.study strong {
+  font: 800 1.35rem var(--display);
+  color: #4031ab;
+}
+.jobs div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-block: 16px;
+}
+.jobs a {
+  border: 1px solid #e4e6f4;
+  border-radius: 22px;
+  padding: 8px 15px;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  font-size: 0.95rem;
+  color: #4438b1;
+  font-weight: 690;
+}
+.jobs a:hover {
+  background: #f2efff;
+  text-decoration: underline;
+}
+.jobs h3,
+.study h3,
+.caution h3 {
+  margin: 0;
+}
+.caution {
+  background: #fff8e9;
+  padding: 16px;
+  margin-top: 24px;
+  border-radius: 0 12px 12px 0;
+  border-left: 3px solid #eda944;
+}
+.caution h3 {
+  color: #7b4900;
+  font-size: 1.07rem;
+}
+.caution p {
+  margin-bottom: 0;
+}
+.calculator {
+  padding: 18px;
+  margin-block: 16px;
+  background: #ffffffc9;
+  border-radius: 18px;
+}
+.calculator label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+}
+.calculator select {
+  min-width: 80px;
+  padding: 6px 12px;
+  background: white;
+  border-radius: 10px;
+  border: 1px solid #cdccea;
+  min-height: 44px;
+  font-size: 16px;
+  color: #4339a7;
+}
+.track {
+  background: #dee3f2;
+  margin: 16px 0;
+  height: 12px;
+  border-radius: 16px;
+  overflow: hidden;
+}
+.track span {
+  background: linear-gradient(90deg, #84bad6, #6652e8);
+  display: block;
+  height: 100%;
+}
+.calculator strong {
+  font-size: clamp(1.5rem, 2.4vw, 2.1rem);
+  color: #4132a5;
+}
+@media (min-width: 801px) {
+  .price > .snow {
+    justify-content: flex-end;
+  }
+  .pitch .snow {
+    justify-content: flex-start;
+  }
+  .preview svg {
+    max-width: 140px;
+  }
+}
+@media (max-width: 410px) {
+  .pitch .price,
+  .calculator {
+    padding: 14px;
+  }
+  .preview {
+    grid-template-columns: minmax(0, 34%) minmax(0, 66%);
+  }
+}
+:global(.report) .pitch {
+  gap: 14px;
+}
+.pitch .price small {
+  margin-top: 0;
+}
+@media (max-width: 420px) {
+  .pitch .price small {
+    font-size: 0.81rem;
+  }
+  .pitch .preview {
+    max-width: 290px;
+  }
+}

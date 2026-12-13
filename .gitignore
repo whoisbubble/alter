@@ -1,0 +1,16 @@
+.local/
+.env*
+!.env.example
+.next/
+node_modules/
+*.tsbuildinfo
+next-env.d.ts
+*.exe
+*.log
+playwright-report/
+test-results/
+test-quick/
+/apps/web/public/appearance/runtime/
+coverage*
+/backend/vendor/
+.DS_Store
