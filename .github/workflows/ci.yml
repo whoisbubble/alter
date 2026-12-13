@@ -68,8 +68,20 @@ jobs:
         run: |
           docker compose config --quiet
           docker compose -f compose.yaml -f compose.dev.yaml config --quiet
+          AI_PROVIDER=deepseek AI_LIVE_ENABLED=true DEEPSEEK_API_KEY=ci-placeholder \
+            docker compose -f compose.yaml -f compose.deepseek.yaml config --quiet
           docker compose up -d --build
-          curl --retry 30 --retry-connrefused --retry-delay 2 -fsS http://localhost:3000/api/v1/readyz
+          # Docker publishes the port before Caddy has opened its listener.
+          caddy_id=$(docker compose ps -q caddy)
+          test -n "$caddy_id"
+          for attempt in {1..45}; do
+            state=$(docker inspect -f '{{.State.Health.Status}}' "$caddy_id")
+            if [ "$state" = healthy ]; then break; fi
+            if [ "$state" = unhealthy ]; then exit 1; fi
+            sleep 2
+          done
+          test "$state" = healthy
+          curl --max-time 10 -fsS http://localhost:3000/api/v1/readyz
           curl -fsS http://localhost:3000/api/v1/research/sources | jq -e 'length > 0'
       - run: node infra/smoke.mjs
       - name: Browser acceptance
